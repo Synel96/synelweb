@@ -8,6 +8,10 @@ subdomain and cannot read the API's cookies.
 
 import logging
 import re
+import time
+
+from cloudinary.utils import api_sign_request
+from django.conf import settings
 
 from django.contrib.auth import authenticate, login, logout
 from django.db import transaction
@@ -192,3 +196,46 @@ def record_title(change):
             if isinstance(record.get(key), str) and record[key].strip():
                 return record[key].strip()[:60]
     return change.get("id") if isinstance(change, dict) else "?"
+
+
+# Image formats the CRM may upload; part of the signature, so Cloudinary
+# refuses anything else.
+UPLOAD_FORMATS = "jpg,jpeg,png,webp,avif,heic,gif"
+FOLDER_PATTERN = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$")
+
+
+class UploadSignatureView(APIView):
+    """A signed Cloudinary upload for a signed-in CRM user.
+
+    The browser uploads straight to Cloudinary (no file passes through the
+    API), but only with this signature: the API secret stays on the server,
+    and the signature only covers the CRM's media folder and image formats.
+    It is valid for an hour (Cloudinary checks the timestamp).
+    """
+
+    authentication_classes = [CrmSessionAuthentication]
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        storage = getattr(settings, "CLOUDINARY_STORAGE", {}) or {}
+        cloud_name, api_key, api_secret = (storage.get(k) for k in ("CLOUD_NAME", "API_KEY", "API_SECRET"))
+        if not (cloud_name and api_key and api_secret):
+            return Response({"detail": "A Cloudinary nincs beállítva."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        root = settings.CRM_MEDIA_FOLDER.strip("/")
+        folder = request.data.get("folder") if isinstance(request.data, dict) else None
+        folder = folder.strip("/") if isinstance(folder, str) else ""
+        if not folder or len(folder) > 200 or not FOLDER_PATTERN.match(folder):
+            folder = root
+        elif folder != root and not folder.startswith(f"{root}/"):
+            folder = f"{root}/{folder}"
+
+        params = {"folder": folder, "allowed_formats": UPLOAD_FORMATS, "timestamp": int(time.time())}
+        return Response(
+            {
+                "cloudName": cloud_name,
+                "apiKey": api_key,
+                "signature": api_sign_request(params, api_secret),
+                "params": {key: str(value) for key, value in params.items()},
+            }
+        )

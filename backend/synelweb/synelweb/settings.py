@@ -211,6 +211,8 @@ CORS_ALLOW_CREDENTIALS = True
 # New quote requests land in this pipeline stage, with this contact tag.
 CRM_QUOTE_STAGE = os.getenv("CRM_QUOTE_STAGE", "lead")
 CRM_QUOTE_TAG = os.getenv("CRM_QUOTE_TAG", "Weboldal")
+# Images uploaded from the CRM (signed uploads) go under this Cloudinary folder.
+CRM_MEDIA_FOLDER = os.getenv("CRM_MEDIA_FOLDER", "synelweb")
 
 # --- Default PK type ---
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

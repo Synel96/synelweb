@@ -435,3 +435,39 @@ class QuoteImportTests(CrmApiTestCase):
         self.assertFalse(CrmRecord.objects.exists())
         self.sign_in()
         self.assertEqual(len(self.load()["deals"]), 1)
+
+
+@override_settings(
+    CLOUDINARY_STORAGE={"CLOUD_NAME": "synel", "API_KEY": "123", "API_SECRET": "titok"},
+    CRM_MEDIA_FOLDER="synelweb",
+)
+class UploadSignatureTests(CrmApiTestCase):
+    def sign(self, folder):
+        return self.client.post(
+            "/crm-api/media/sign/",
+            data=json.dumps({"folder": folder}),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+
+    def test_signed_in_staff_gets_a_valid_signature(self):
+        from cloudinary.utils import api_sign_request
+
+        self.sign_in()
+        payload = self.sign("synelweb/portfolio/bisztro-52").json()
+        self.assertEqual(payload["cloudName"], "synel")
+        self.assertEqual(payload["apiKey"], "123")
+        params = payload["params"]
+        self.assertEqual(params["folder"], "synelweb/portfolio/bisztro-52")
+        self.assertIn("webp", params["allowed_formats"])
+        self.assertEqual(payload["signature"], api_sign_request(params, "titok"))
+
+    def test_folder_stays_under_the_crm_folder(self):
+        self.sign_in()
+        self.assertEqual(self.sign("masik/mappa").json()["params"]["folder"], "synelweb/masik/mappa")
+        self.assertEqual(self.sign("../titkos").json()["params"]["folder"], "synelweb")
+        self.assertEqual(self.sign("").json()["params"]["folder"], "synelweb")
+
+    def test_needs_sign_in(self):
+        self.client.get("/crm-api/auth/me/")
+        self.assertEqual(self.sign("synelweb").status_code, 401)

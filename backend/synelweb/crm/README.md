@@ -28,6 +28,15 @@ CRM-ben használt, de a weboldalon nem szereplő adatok (képek alt szövege,
 SEO-mezők, kiemelés) a `crm.CrmLink.extra` mezőben vannak. A mentés a
 modellek signaljain át ugyanúgy elindítja a Vercel-újraépítést.
 
+## Képfeltöltés (aláírt Cloudinary-feltöltés)
+
+A CRM a képeket közvetlenül a Cloudinary-re tölti fel, de csak a
+`POST /crm-api/media/sign/` által adott aláírással. Ezt csak bejelentkezett
+staff felhasználó kaphatja meg. Az API secret a szerveren marad (a meglévő
+`CLOUDINARY_URL`), nem kell upload preset, és az aláírás csak a
+`CRM_MEDIA_FOLDER` (alapból `synelweb`) alatti mappákra és képformátumokra
+érvényes, egy órán át.
+
 ## Ajánlatkérések
 
 Minden új ajánlatkérésből (`quotes.QuoteRequest`) kapcsolat (vagy a meglévő,
@@ -40,6 +49,7 @@ kérések a CRM első betöltésekor kerülnek át.
 ```sh
 fly secrets set CRM_ORIGINS=https://app.synelweb.hu
 # opcionális: CRM_QUOTE_STAGE=lead CRM_QUOTE_TAG=Weboldal CRM_LOGIN_THROTTLE_RATE=10/hour
+#             CRM_MEDIA_FOLDER=synelweb
 ```
 
 Helyi fejlesztéshez: `CRM_ORIGINS=http://localhost:3000` a `.env`-ben.
