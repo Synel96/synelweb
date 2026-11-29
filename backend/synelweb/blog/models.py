@@ -61,6 +61,12 @@ class Article(models.Model):
     description_de = models.TextField("Kurzbeschreibung", blank=True)
     body_de = models.TextField("Text", blank=True, help_text=MARKDOWN_HELP)
 
+    is_published = models.BooleanField(
+        "Megjelenik",
+        default=True,
+        db_index=True,
+        help_text="Kikapcsolva vázlat: a weboldalon nem jelenik meg (a CRM-ből is állítható).",
+    )
     created_at = models.DateTimeField("Megjelenés", default=timezone.now)
     updated_at = models.DateTimeField("Utolsó módosítás", auto_now=True)
 

@@ -54,6 +54,8 @@ urlpatterns = [
     path("api/exchange-rates/", ExchangeRateAPIView.as_view(), name="api-exchange-rates"),
     path("api/certificates/", CertificateListAPIView.as_view(), name="api-certificates"),
     path("api/site-check/", include("sitecheck.urls")),
+    # The CRM (app.synelweb.hu): sign-in and content management.
+    path("crm-api/", include("crm.urls")),
 ]
 
 urlpatterns += [
