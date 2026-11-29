@@ -218,6 +218,20 @@ class PackageTests(CrmApiTestCase):
         self.assertEqual(first["description"]["hu"], "Régi szöveg")
         self.assertEqual(self.load()["addon:packages:items"][0]["id"], first["id"])
 
+    def test_the_sites_slug_is_kept(self):
+        # The model slug comes from the name, the site uses the payload's.
+        Package.objects.create(
+            name="Weboldal-készítés",
+            description=json.dumps({"slug": {"hu": "weboldal", "en": "website", "de": "website"}, "isActive": True}),
+        )
+        record = self.load()["addon:packages:items"][0]
+        self.assertEqual(record["slug"], "weboldal")
+        self.assertEqual(record["slugI18n"], {"en": "website", "de": "website"})
+        self.upsert("addon:packages:items", record)
+        package = Package.objects.get()
+        self.assertEqual(json.loads(package.description)["slug"], {"hu": "weboldal", "en": "website", "de": "website"})
+        self.assertEqual(package.slug, "weboldal")
+
     def test_validation_error_is_reported(self):
         Package.objects.create(name="Weboldal-készítés", description="x")
         results = self.upsert("addon:packages:items", self.record())

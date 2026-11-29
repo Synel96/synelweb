@@ -167,12 +167,15 @@ class PackageHandler(ContentHandler):
         if not isinstance(description, dict):
             description = {"hu": obj.description if not payload else ""}
         hu_title = (title.get("hu") or obj.name or "").strip()
+        # The site reads the per-language slugs from the payload; the model's
+        # own slug is only the fallback (as in PackageSerializer.get_slug).
+        hu_slug = (slug.get("hu") or obj.slug or "").strip()
         active = payload.get("isActive") if isinstance(payload.get("isActive"), bool) else True
         return {
             "title": hu_title,
             "titleI18n": {lang: _translation(hu_title, title.get(lang)) for lang in ("en", "de")},
-            "slug": obj.slug,
-            "slugI18n": {lang: _translation(obj.slug, slug.get(lang)) for lang in ("en", "de")},
+            "slug": hu_slug,
+            "slugI18n": {lang: _translation(hu_slug, slug.get(lang)) for lang in ("en", "de")},
             "description": {lang: (description.get(lang) or "").strip() for lang in LANGS},
             "category": obj.category,
             "price": money(obj.price),
