@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "quotes",
     "certificates",
     "sitecheck",
+    "crm",
     "nested_admin",  # nested admin
 ]
 
@@ -194,6 +195,23 @@ CSRF_TRUSTED_ORIGINS = [
     "https://www.synelweb.hu",
 ]
 
+# --- CRM (app.synelweb.hu) ---
+# The CRM calls /crm-api/ from its own origin with the session cookie, so its
+# origin must be allowed with credentials and trusted for CSRF. Keep it on a
+# synelweb.hu subdomain: then the cookie is first-party for the browser.
+# Local development: CRM_ORIGINS=http://localhost:3000 in the .env.
+CRM_ORIGINS = [
+    o.strip()
+    for o in os.getenv("CRM_ORIGINS", "https://app.synelweb.hu").split(",")
+    if o.strip()
+]
+CORS_ALLOWED_ORIGINS += [o for o in CRM_ORIGINS if o not in CORS_ALLOWED_ORIGINS]
+CSRF_TRUSTED_ORIGINS += [o for o in CRM_ORIGINS if o not in CSRF_TRUSTED_ORIGINS]
+CORS_ALLOW_CREDENTIALS = True
+# New quote requests land in this pipeline stage, with this contact tag.
+CRM_QUOTE_STAGE = os.getenv("CRM_QUOTE_STAGE", "lead")
+CRM_QUOTE_TAG = os.getenv("CRM_QUOTE_TAG", "Weboldal")
+
 # --- Default PK type ---
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -254,6 +272,8 @@ REST_FRAMEWORK = {
         "site_checks": os.getenv("SITE_CHECK_THROTTLE_RATE", "20/hour"),
         "site_checks_daily": os.getenv("SITE_CHECK_DAILY_RATE", "40/day"),
         "site_checks_global": os.getenv("SITE_CHECK_GLOBAL_RATE", "500/day"),
+        # CRM sign-in attempts per IP.
+        "crm_login": os.getenv("CRM_LOGIN_THROTTLE_RATE", "10/hour"),
     },
     # Behind Fly's proxy: take the client IP it appends to X-Forwarded-For,
     # not the whole (client-controllable) header.

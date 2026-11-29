@@ -5,12 +5,12 @@ from .serializers import ArticleDetailSerializer, ArticleListSerializer
 
 
 class BlogPostListView(ListAPIView):
-    queryset = Article.objects.order_by("-created_at")
+    queryset = Article.objects.filter(is_published=True).order_by("-created_at")
     serializer_class = ArticleListSerializer
 
 
 class BlogPostDetailView(RetrieveAPIView):
-    queryset = Article.objects.all()
+    queryset = Article.objects.filter(is_published=True)
     serializer_class = ArticleDetailSerializer
     lookup_field = "id"
 

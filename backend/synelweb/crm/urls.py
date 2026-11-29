@@ -1,0 +1,11 @@
+from django.urls import path
+
+from .views import DataView, LoginView, LogoutView, SessionView, SyncView
+
+urlpatterns = [
+    path("auth/me/", SessionView.as_view(), name="crm-session"),
+    path("auth/login/", LoginView.as_view(), name="crm-login"),
+    path("auth/logout/", LogoutView.as_view(), name="crm-logout"),
+    path("data/", DataView.as_view(), name="crm-data"),
+    path("sync/", SyncView.as_view(), name="crm-sync"),
+]

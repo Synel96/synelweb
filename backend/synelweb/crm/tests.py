@@ -1,0 +1,423 @@
+import json
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import Client, TestCase, override_settings
+
+from blog.models import Article
+from certificates.models import Certificate
+from core.models import News, NewsParagraph, Package, Project, ProjectImage, Review
+from quotes.models import QuoteRequest
+
+from .models import CrmLink, CrmRecord
+from .quotes import import_pending_quotes
+
+NOW = "2026-11-01T10:00:00Z"
+
+
+def base(record_id, **fields):
+    record = {
+        "id": record_id,
+        "createdAt": NOW,
+        "updatedAt": NOW,
+        "custom": {},
+        "status": "published",
+        "publishedAt": NOW,
+        "slug": "",
+        "sortOrder": 0,
+        "featured": False,
+        "images": [],
+        "seoTitle": "",
+        "seoDescription": "",
+    }
+    record.update(fields)
+    return record
+
+
+class CoreSchemaMixin:
+    """The core app's migrations are behind its models (the live database was
+    migrated by a file no longer in the repo): bring the test database to the
+    models' schema for the project and news tables."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from django.db import connection
+
+        with connection.schema_editor() as editor:
+            for field in ("description", "preview_image", "preview_video"):
+                editor.add_field(Project, Project._meta.get_field(field))
+            editor.execute("ALTER TABLE core_projectimage DROP COLUMN image_url")
+            editor.add_field(ProjectImage, ProjectImage._meta.get_field("image"))
+            editor.create_model(News)
+            editor.create_model(NewsParagraph)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, CRM_QUOTE_STAGE="lead", CRM_QUOTE_TAG="Weboldal")
+class CrmApiTestCase(CoreSchemaMixin, TestCase):
+    def setUp(self):
+        cache.clear()  # sign-in throttle
+        users = get_user_model()
+        self.staff = users.objects.create_user("admin", password="titok-12345", is_staff=True)
+        self.client = Client(enforce_csrf_checks=True)
+
+    def csrf(self):
+        return self.client.get("/crm-api/auth/me/").json()["csrfToken"]
+
+    def sign_in(self, username="admin", password="titok-12345"):
+        token = self.csrf()
+        return self.client.post(
+            "/crm-api/auth/login/",
+            data=json.dumps({"username": username, "password": password}),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+
+    def sync(self, *changes):
+        response = self.client.post(
+            "/crm-api/sync/",
+            data=json.dumps({"changes": list(changes)}),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()["results"]
+
+    def upsert(self, collection, record):
+        return self.sync({"op": "upsert", "collection": collection, "id": record["id"], "record": record})
+
+    def load(self):
+        response = self.client.get("/crm-api/data/")
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()["collections"]
+
+
+class AuthTests(CrmApiTestCase):
+    def test_signed_out_session_has_csrf_token(self):
+        payload = self.client.get("/crm-api/auth/me/").json()
+        self.assertFalse(payload["authenticated"])
+        self.assertTrue(payload["csrfToken"])
+
+    def test_staff_signs_in_with_the_admin_password(self):
+        response = self.sign_in()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["user"]["username"], "admin")
+        self.assertTrue(self.client.get("/crm-api/auth/me/").json()["authenticated"])
+
+    def test_wrong_password_and_non_staff_are_rejected(self):
+        self.assertEqual(self.sign_in(password="rossz").status_code, 400)
+        get_user_model().objects.create_user("vendeg", password="titok-12345")
+        self.assertEqual(self.sign_in("vendeg").status_code, 400)
+
+    def test_sign_in_needs_the_csrf_token(self):
+        self.client.get("/crm-api/auth/me/")
+        response = self.client.post(
+            "/crm-api/auth/login/",
+            data=json.dumps({"username": "admin", "password": "titok-12345"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_data_needs_sign_in(self):
+        self.assertEqual(self.client.get("/crm-api/data/").status_code, 401)
+
+    def test_sign_out(self):
+        self.sign_in()
+        token = self.client.cookies["csrftoken"].value
+        self.client.post("/crm-api/auth/logout/", HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(self.client.get("/crm-api/data/").status_code, 401)
+
+
+class GenericCollectionTests(CrmApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+
+    def test_upsert_load_delete(self):
+        contact = {"id": "c1", "firstName": "Péter", "lastName": "Kovács", "email": "p@example.hu"}
+        self.assertEqual(self.upsert("contacts", contact), [{"collection": "contacts", "id": "c1", "ok": True}])
+        self.assertEqual(self.load()["contacts"], [contact])
+        contact["firstName"] = "Pál"
+        self.upsert("contacts", contact)
+        self.assertEqual(self.load()["contacts"][0]["firstName"], "Pál")
+        self.sync({"op": "delete", "collection": "contacts", "id": "c1"})
+        self.assertEqual(self.load()["contacts"], [])
+
+    def test_unknown_addon_collections_are_kept_too(self):
+        self.upsert("addon:x:items", {"id": "a", "n": 1})
+        self.assertEqual(self.load()["addon:x:items"], [{"id": "a", "n": 1}])
+
+    def test_invalid_change_is_reported_not_stored(self):
+        results = self.sync({"op": "upsert", "collection": "../x", "id": "a", "record": {"id": "a"}})
+        self.assertFalse(results[0]["ok"])
+        self.assertFalse(CrmRecord.objects.exists())
+
+
+class PackageTests(CrmApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+
+    def record(self, **fields):
+        record = base(
+            "new-1",
+            title="Weboldal-készítés",
+            titleI18n={"en": "Website", "de": ""},
+            slug="weboldal-keszites",
+            slugI18n={"en": "website", "de": ""},
+            description={"hu": "Leírás", "en": "Description", "de": ""},
+            category="website",
+            price=199000,
+            discountedPrice=None,
+            isDiscounted=False,
+            monthlyPrice=None,
+            tags=["seo", "pwa"],
+            sortOrder=3,
+            images=[{"id": "i1", "url": "https://res.cloudinary.com/x/image/upload/v1/a.webp", "alt": "Kép", "caption": ""}],
+        )
+        record.update(fields)
+        return record
+
+    def test_created_like_the_admin_did(self):
+        results = self.upsert("addon:packages:items", self.record())
+        self.assertTrue(results[0]["ok"], results)
+        package = Package.objects.get()
+        self.assertEqual(package.name, "Weboldal-készítés")
+        self.assertEqual(package.tags, "seo, pwa")
+        self.assertEqual(str(package.price), "199000.00")
+        payload = json.loads(package.description)
+        self.assertEqual(payload["title"], {"hu": "Weboldal-készítés", "en": "Website", "de": "Weboldal-készítés"})
+        self.assertEqual(payload["slug"]["de"], "weboldal-keszites")
+        self.assertEqual(payload["description"]["en"], "Description")
+        self.assertIs(payload["isActive"], True)
+        self.assertEqual(payload["order"], 3)
+
+        loaded = self.load()["addon:packages:items"][0]
+        self.assertEqual(loaded["id"], "new-1")
+        self.assertEqual(loaded["titleI18n"], {"en": "Website", "de": ""})
+        self.assertEqual(loaded["images"][0]["alt"], "Kép")
+        self.assertEqual(loaded["sortOrder"], 3)
+
+        # The public API keeps its shape.
+        public = self.client.get("/api/services/").json()[0]
+        self.assertEqual(public["title"]["en"], "Website")
+        self.assertTrue(public["isActive"])
+
+    def test_draft_is_inactive_and_delete_removes_the_row(self):
+        self.upsert("addon:packages:items", self.record(status="draft"))
+        self.assertIs(json.loads(Package.objects.get().description)["isActive"], False)
+        self.sync({"op": "delete", "collection": "addon:packages:items", "id": "new-1"})
+        self.assertFalse(Package.objects.exists())
+        self.assertFalse(CrmLink.objects.exists())
+
+    def test_existing_rows_get_stable_ids(self):
+        Package.objects.create(name="Régi", description="Régi szöveg")
+        first = self.load()["addon:packages:items"][0]
+        self.assertTrue(first["id"].startswith("pkg-"))
+        self.assertEqual(first["description"]["hu"], "Régi szöveg")
+        self.assertEqual(self.load()["addon:packages:items"][0]["id"], first["id"])
+
+    def test_validation_error_is_reported(self):
+        Package.objects.create(name="Weboldal-készítés", description="x")
+        results = self.upsert("addon:packages:items", self.record())
+        self.assertFalse(results[0]["ok"])
+        self.assertIn("foglalt", results[0]["error"])
+
+    def test_local_images_are_rejected(self):
+        record = self.record(images=[{"id": "i", "url": "data:image/png;base64,AAA"}])
+        self.assertIn("Cloudinary", self.upsert("addon:packages:items", record)[0]["error"])
+
+
+class ArticleTests(CrmApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+
+    def record(self, **fields):
+        record = base(
+            "a1",
+            title="Első poszt",
+            titleI18n={"en": "", "de": ""},
+            excerpt={"hu": "Rövid", "en": "", "de": ""},
+            body={"hu": "## Alcím\n\nSzöveg", "en": "", "de": ""},
+            category="professional",
+            slug="elso-poszt",
+        )
+        record.update(fields)
+        return record
+
+    def test_draft_is_hidden_on_the_site(self):
+        self.assertTrue(self.upsert("addon:articles:items", self.record(status="draft"))[0]["ok"])
+        self.assertFalse(Article.objects.get().is_published)
+        self.assertEqual(self.client.get("/blog/blogposts/").json(), [])
+        self.assertEqual(self.client.get("/blog/blogposts/elso-poszt/").status_code, 404)
+        self.upsert("addon:articles:items", self.record())
+        self.assertEqual(len(self.client.get("/blog/blogposts/").json()), 1)
+
+    def test_half_translation_is_rejected(self):
+        record = self.record(titleI18n={"en": "First post", "de": ""})
+        self.assertIn("angol", self.upsert("addon:articles:items", record)[0]["error"])
+
+    def test_round_trip(self):
+        self.upsert("addon:articles:items", self.record())
+        loaded = self.load()["addon:articles:items"][0]
+        self.assertEqual(loaded["body"]["hu"], "## Alcím\n\nSzöveg")
+        self.assertEqual(loaded["publishedAt"], NOW)
+        self.assertEqual(loaded["status"], "published")
+
+
+class ProjectTests(CrmApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+
+    def record(self, **fields):
+        record = base(
+            "p1",
+            title="Bisztró 52",
+            slug="bisztro-52",
+            projectType="Weboldal",
+            description={"hu": "Étterem oldala", "en": "Restaurant site", "de": ""},
+            stack=["react", "django"],
+            liveUrl="https://bisztro52.hu",
+            ownProject=False,
+            previewVideo="",
+            sortOrder=1,
+            images=[
+                {"id": "a", "url": "https://res.cloudinary.com/x/image/upload/v1/p/cover.webp", "publicId": "p/cover", "alt": "Borító", "caption": ""},
+                {"id": "b", "url": "https://res.cloudinary.com/x/image/upload/v1/p/2.webp", "publicId": "p/2", "alt": "", "caption": ""},
+            ],
+        )
+        for prefix in ("lhMobile", "lhDesktop"):
+            for suffix in ("Performance", "Accessibility", "BestPractices", "Seo"):
+                record[f"{prefix}{suffix}"] = 98
+        record.update(fields)
+        return record
+
+    def test_created_like_the_admin_did(self):
+        results = self.upsert("addon:portfolio:items", self.record())
+        self.assertTrue(results[0]["ok"], results)
+        project = Project.objects.get()
+        payload = json.loads(project.description)
+        self.assertEqual(payload["stack"], [{"name": "React", "logo": "react"}, {"name": "Django", "logo": "django"}])
+        self.assertEqual(payload["lighthouseMobile"][0], {"label": "performance", "value": 98})
+        self.assertEqual(payload["order"], 1)
+        self.assertEqual(project.preview_image.public_id, "p/cover")
+        self.assertEqual([i.image.public_id for i in project.extra_images.all()], ["p/2"])
+
+        loaded = self.load()["addon:portfolio:items"][0]
+        self.assertEqual([i["publicId"] for i in loaded["images"]], ["p/cover", "p/2"])
+        self.assertEqual(loaded["images"][0]["alt"], "Borító")
+        self.assertEqual(loaded["description"]["en"], "Restaurant site")
+
+        public = self.client.get("/api/projects/").json()[0]
+        self.assertEqual(public["name"], "Bisztró 52")
+
+    def test_unordered_project_stays_unordered(self):
+        project = Project.objects.create(name="Régi", slug="regi", project_type="Web", description="")
+        record = self.load()["addon:portfolio:items"][0]
+        self.assertGreater(record["sortOrder"], 1000)
+        self.upsert("addon:portfolio:items", record)
+        project.refresh_from_db()
+        self.assertIsNone(json.loads(project.description)["order"])
+
+    def test_stack_is_required(self):
+        self.assertIn("Stack", self.upsert("addon:portfolio:items", self.record(stack=[]))[0]["error"])
+
+
+class OtherContentTests(CrmApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+
+    def test_certificate(self):
+        record = base(
+            "c1",
+            title="Google Ads Search",
+            issuer="Google Skillshop",
+            category="marketing",
+            kind="exam",
+            issuedOn="2026-01-15",
+            expiresOn=None,
+            hours=None,
+            credentialUrl="https://skillshop.example/c/1",
+            credentialId="",
+            skills=["Search Ads"],
+            sortOrder=2,
+        )
+        self.assertTrue(self.upsert("addon:certificates:items", record)[0]["ok"])
+        cert = Certificate.objects.get(title="Google Ads Search")
+        self.assertEqual(cert.order, 2)
+        self.assertTrue(cert.is_active)
+        record.pop("issuedOn")
+        self.assertIn("Kiállítás", self.upsert("addon:certificates:items", record)[0]["error"])
+
+    @mock.patch("crm.views.trigger_vercel_deploy")
+    def test_review_moderation_rebuilds_the_site(self, deploy):
+        review = Review.objects.create(name="Anna", rating=5, comment="Szuper")
+        record = self.load()["addon:reviews:items"][0]
+        self.assertEqual(record["status"], "draft")
+        record["status"] = "published"
+        with self.captureOnCommitCallbacks(execute=True):
+            self.upsert("addon:reviews:items", record)
+        review.refresh_from_db()
+        self.assertTrue(review.is_approved)
+        deploy.assert_called()
+
+    def test_news_paragraphs(self):
+        record = base("n1", title="Hír", body="Első bekezdés.\n\nMásodik bekezdés.")
+        self.upsert("addon:news:items", record)
+        news = News.objects.get()
+        self.assertEqual([p.text for p in news.paragraphs.all()], ["Első bekezdés.", "Második bekezdés."])
+        record["status"] = "draft"
+        self.upsert("addon:news:items", record)
+        self.assertEqual(self.load()["addon:news:items"][0]["status"], "draft")
+
+
+class QuoteImportTests(CrmApiTestCase):
+    def quote(self, **fields):
+        return QuoteRequest.objects.create(
+            **{
+                "mode": "simple",
+                "service": "website",
+                "service_name": "Weboldal",
+                "name": "Kovács Péter",
+                "email": "peter@example.hu",
+                "message": "Szeretnék egy weboldalt.",
+                "consent": True,
+                **fields,
+            }
+        )
+
+    def test_quote_becomes_contact_deal_and_activity(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            quote = self.quote(budget="200k_400k")
+        contact = CrmRecord.objects.get(collection="contacts").data
+        self.assertEqual((contact["lastName"], contact["firstName"]), ("Kovács", "Péter"))
+        self.assertEqual(contact["tags"], ["Weboldal"])
+        deal = CrmRecord.objects.get(collection="deals").data
+        self.assertEqual(deal["stageId"], "lead")
+        self.assertEqual(deal["contactId"], contact["id"])
+        self.assertEqual(deal["title"], "Weboldal – Kovács Péter")
+        self.assertEqual(deal["custom"]["quoteRequest"], quote.pk)
+        self.assertEqual(deal["custom"]["budget"], "200 000 – 400 000 Ft")
+        activity = CrmRecord.objects.get(collection="activities").data
+        self.assertEqual(activity["related"], {"type": "deal", "id": deal["id"]})
+        self.assertIn("Szeretnék egy weboldalt.", activity["body"])
+
+    def test_same_email_reuses_the_contact_and_import_is_idempotent(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.quote()
+            self.quote(email="PETER@example.hu", message="Még egy kérés")
+        import_pending_quotes()
+        self.assertEqual(CrmRecord.objects.filter(collection="contacts").count(), 1)
+        self.assertEqual(CrmRecord.objects.filter(collection="deals").count(), 2)
+
+    def test_older_quotes_are_imported_on_load(self):
+        with mock.patch("crm.signals.import_quote"):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.quote()
+        self.assertFalse(CrmRecord.objects.exists())
+        self.sign_in()
+        self.assertEqual(len(self.load()["deals"]), 1)

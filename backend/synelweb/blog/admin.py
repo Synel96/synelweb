@@ -90,12 +90,12 @@ class ArticleAdminForm(forms.ModelForm):
 @admin.register(Article)
 class ArticleAdmin(admin.ModelAdmin):
     form = ArticleAdminForm
-    list_display = ("title_hu", "category", "languages", "section_count", "created_at")
-    list_filter = ("category", "created_at")
+    list_display = ("title_hu", "category", "is_published", "languages", "section_count", "created_at")
+    list_filter = ("is_published", "category", "created_at")
     search_fields = ("title_hu", "title_en", "title_de", "description_hu", "body_hu")
     readonly_fields = ("updated_at",)
     fieldsets = (
-        (None, {"fields": ("category", "preview_image_link", "preview_image", "slug", "created_at", "updated_at")}),
+        (None, {"fields": ("is_published", "category", "preview_image_link", "preview_image", "slug", "created_at", "updated_at")}),
         ("Magyar", {"fields": ("title_hu", "description_hu", "body_hu")}),
         (
             "English (nem kötelező)",
