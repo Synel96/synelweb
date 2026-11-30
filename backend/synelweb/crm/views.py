@@ -10,7 +10,7 @@ import logging
 import re
 import time
 
-from cloudinary.utils import api_sign_request
+from cloudinary.utils import api_sign_request, private_download_url
 from django.conf import settings
 
 from django.contrib.auth import authenticate, login, logout
@@ -211,17 +211,21 @@ class UploadSignatureView(APIView):
     API), but only with this signature: the API secret stays on the server,
     and the signature only covers the CRM's media folder and image formats.
     It is valid for an hour (Cloudinary checks the timestamp).
+
+    `kind: "document"` (e.g. signed contracts) signs a raw upload of type
+    "authenticated": the file has no public URL, it opens only through a
+    short-lived link from DocumentUrlView.
     """
 
     authentication_classes = [CrmSessionAuthentication]
     permission_classes = [IsAdminUser]
 
     def post(self, request):
-        storage = getattr(settings, "CLOUDINARY_STORAGE", {}) or {}
-        cloud_name, api_key, api_secret = (storage.get(k) for k in ("CLOUD_NAME", "API_KEY", "API_SECRET"))
+        cloud_name, api_key, api_secret = cloudinary_credentials()
         if not (cloud_name and api_key and api_secret):
             return Response({"detail": "A Cloudinary nincs beállítva."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
+        document = isinstance(request.data, dict) and request.data.get("kind") == "document"
         root = settings.CRM_MEDIA_FOLDER.strip("/")
         folder = request.data.get("folder") if isinstance(request.data, dict) else None
         folder = folder.strip("/") if isinstance(folder, str) else ""
@@ -230,12 +234,62 @@ class UploadSignatureView(APIView):
         elif folder != root and not folder.startswith(f"{root}/"):
             folder = f"{root}/{folder}"
 
-        params = {"folder": folder, "allowed_formats": UPLOAD_FORMATS, "timestamp": int(time.time())}
+        if document:
+            params = {"folder": folder, "type": "authenticated", "timestamp": int(time.time())}
+        else:
+            params = {"folder": folder, "allowed_formats": UPLOAD_FORMATS, "timestamp": int(time.time())}
         return Response(
             {
                 "cloudName": cloud_name,
                 "apiKey": api_key,
                 "signature": api_sign_request(params, api_secret),
                 "params": {key: str(value) for key, value in params.items()},
+                "resourceType": "raw" if document else "image",
             }
         )
+
+
+def cloudinary_credentials():
+    storage = getattr(settings, "CLOUDINARY_STORAGE", {}) or {}
+    return tuple(storage.get(k) for k in ("CLOUD_NAME", "API_KEY", "API_SECRET"))
+
+
+PUBLIC_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)+$")
+DOCUMENT_LINK_SECONDS = 600
+
+
+class DocumentUrlView(APIView):
+    """A short-lived download link for a private CRM document (10 minutes).
+
+    Only for files under the CRM's media folder, and only for a signed-in
+    staff user: the link itself works for whoever has it until it expires.
+    """
+
+    authentication_classes = [CrmSessionAuthentication]
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        cloud_name, api_key, api_secret = cloudinary_credentials()
+        if not (cloud_name and api_key and api_secret):
+            return Response({"detail": "A Cloudinary nincs beállítva."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        public_id = request.data.get("publicId") if isinstance(request.data, dict) else None
+        root = settings.CRM_MEDIA_FOLDER.strip("/")
+        if (
+            not isinstance(public_id, str)
+            or not PUBLIC_ID_PATTERN.match(public_id)
+            or ".." in public_id
+            or not public_id.startswith(f"{root}/")
+        ):
+            return Response({"detail": "Érvénytelen dokumentum."}, status=status.HTTP_400_BAD_REQUEST)
+        url = private_download_url(
+            public_id,
+            "",
+            resource_type="raw",
+            type="authenticated",
+            expires_at=int(time.time()) + DOCUMENT_LINK_SECONDS,
+            attachment=False,
+            cloud_name=cloud_name,
+            api_key=api_key,
+            api_secret=api_secret,
+        )
+        return Response({"url": url})
