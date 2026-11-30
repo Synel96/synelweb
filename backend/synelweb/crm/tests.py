@@ -471,3 +471,49 @@ class UploadSignatureTests(CrmApiTestCase):
     def test_needs_sign_in(self):
         self.client.get("/crm-api/auth/me/")
         self.assertEqual(self.sign("synelweb").status_code, 401)
+
+
+@override_settings(
+    CLOUDINARY_STORAGE={"CLOUD_NAME": "synel", "API_KEY": "123", "API_SECRET": "titok"},
+    CRM_MEDIA_FOLDER="synelweb",
+)
+class DocumentTests(CrmApiTestCase):
+    def post(self, path, payload):
+        return self.client.post(
+            path,
+            data=json.dumps(payload),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+
+    def test_document_upload_is_private(self):
+        from cloudinary.utils import api_sign_request
+
+        self.sign_in()
+        payload = self.post("/crm-api/media/sign/", {"folder": "synelweb/contracts/x", "kind": "document"}).json()
+        self.assertEqual(payload["resourceType"], "raw")
+        self.assertEqual(payload["params"]["type"], "authenticated")
+        self.assertEqual(payload["params"]["folder"], "synelweb/contracts/x")
+        self.assertEqual(payload["signature"], api_sign_request(payload["params"], "titok"))
+
+    def test_short_lived_download_link(self):
+        self.sign_in()
+        response = self.post("/crm-api/media/document-url/", {"publicId": "synelweb/contracts/x/szerzodes.pdf"})
+        self.assertEqual(response.status_code, 200)
+        url = response.json()["url"]
+        self.assertIn("api.cloudinary.com/v1_1/synel/raw/download", url)
+        self.assertIn("type=authenticated", url)
+        self.assertIn("expires_at=", url)
+
+    def test_only_crm_documents(self):
+        self.sign_in()
+        for public_id in ("masik/szerzodes.pdf", "synelweb/../x.pdf", "", None):
+            self.assertEqual(
+                self.post("/crm-api/media/document-url/", {"publicId": public_id}).status_code, 400, public_id
+            )
+
+    def test_needs_sign_in(self):
+        self.client.get("/crm-api/auth/me/")
+        self.assertEqual(
+            self.post("/crm-api/media/document-url/", {"publicId": "synelweb/contracts/x.pdf"}).status_code, 401
+        )

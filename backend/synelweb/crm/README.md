@@ -37,6 +37,15 @@ staff felhasználó kaphatja meg. Az API secret a szerveren marad (a meglévő
 `CRM_MEDIA_FOLDER` (alapból `synelweb`) alatti mappákra és képformátumokra
 érvényes, egy órán át.
 
+### Szerződések (privát dokumentumok)
+
+A CRM Szerződések moduljában feltöltött dokumentumok (`kind: "document"`)
+Cloudinary „authenticated” raw fájlként tárolódnak: nincs nyilvános linkjük.
+Megnyitáskor a `POST /crm-api/media/document-url/` (`{ publicId }`) ad egy
+10 percig érvényes letöltési linket, csak bejelentkezett staffnak és csak a
+`CRM_MEDIA_FOLDER` alatti fájlokra. Ha egy dokumentumot a CRM-ből törölsz, a
+fájl a Cloudinary-n megmarad (a Media Library-ben törölhető).
+
 ## Ajánlatkérések
 
 Minden új ajánlatkérésből (`quotes.QuoteRequest`) kapcsolat (vagy a meglévő,
