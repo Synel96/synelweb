@@ -16,17 +16,21 @@ class ReviewListAPITest(APITestCase):
             email="teszt@pelda.hu",
             rating=5,
             comment="Nagyon jó!",
+            is_approved=True,
         )
         Review.objects.create(
             name="Második Teszt",
             email="masodik@pelda.hu",
             rating=4,
             comment="Elégedett vagyok.",
+            is_approved=True,
         )
+        # A jóváhagyásra váró vélemény nem jelenik meg a publikus listában.
+        Review.objects.create(name="Spam", rating=1, comment="x")
 
     def test_review_list_api_returns_reviews(self):
         url = reverse("review-list")
-        response = self.client.get(url)
+        response = self.client.get(url, secure=True)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 2)
         names = [item["name"] for item in response.data]
@@ -41,9 +45,11 @@ class ReviewListAPITest(APITestCase):
             "rating": 5,
             "comment": "Szuper!",
         }
-        response = self.client.post(url, data, format="json")
+        response = self.client.post(url, data, format="json", secure=True)
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(Review.objects.count(), 3)
+        # Az új vélemény jóváhagyásra vár (a setUp 3 véleménye mellé).
+        self.assertEqual(Review.objects.count(), 4)
+        self.assertFalse(Review.objects.get(name="Új Teszt").is_approved)
         self.assertTrue(Review.objects.filter(name="Új Teszt").exists())
 
 
