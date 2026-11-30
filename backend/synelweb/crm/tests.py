@@ -35,27 +35,8 @@ def base(record_id, **fields):
     return record
 
 
-class CoreSchemaMixin:
-    """The core app's migrations are behind its models (the live database was
-    migrated by a file no longer in the repo): bring the test database to the
-    models' schema for the project and news tables."""
-
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        from django.db import connection
-
-        with connection.schema_editor() as editor:
-            for field in ("description", "preview_image", "preview_video"):
-                editor.add_field(Project, Project._meta.get_field(field))
-            editor.execute("ALTER TABLE core_projectimage DROP COLUMN image_url")
-            editor.add_field(ProjectImage, ProjectImage._meta.get_field("image"))
-            editor.create_model(News)
-            editor.create_model(NewsParagraph)
-
-
 @override_settings(SECURE_SSL_REDIRECT=False, CRM_QUOTE_STAGE="lead", CRM_QUOTE_TAG="Weboldal")
-class CrmApiTestCase(CoreSchemaMixin, TestCase):
+class CrmApiTestCase(TestCase):
     def setUp(self):
         cache.clear()  # sign-in throttle
         users = get_user_model()

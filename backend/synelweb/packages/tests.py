@@ -17,10 +17,11 @@ class PackageListAPITest(APITestCase):
 
     def test_package_list_api_returns_packages(self):
         url = reverse("package-list")
-        response = self.client.get(url)
+        response = self.client.get(url, secure=True)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]["name"], "Teszt Csomag")
+        # A publikus API a nevet nyelvenként adja (title.hu / en / de).
+        self.assertEqual(response.data[0]["title"]["hu"], "Teszt Csomag")
 
 class ExchangeRateAPITest(APITestCase):
     URL = "/api/exchange-rates/"
