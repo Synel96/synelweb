@@ -5,6 +5,7 @@ request from a small shared quota and often answers 429.
 """
 
 import logging
+import re
 
 import requests
 from django.conf import settings
@@ -29,6 +30,9 @@ FIELD_METRICS = {
     "CUMULATIVE_LAYOUT_SHIFT_SCORE": "cls",
 }
 MAX_OPPORTUNITIES = 5
+MAX_ACCESSIBILITY_ISSUES = 12
+MAX_EXAMPLES = 3
+SKIP_MODES = ("notApplicable", "informative", "manual", "error")
 
 
 class PageSpeedError(Exception):
@@ -42,6 +46,55 @@ class PageSpeedError(Exception):
 def _score(category):
     value = (category or {}).get("score")
     return None if value is None else round(value * 100)
+
+
+_MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def _plain(text, limit):
+    """Lighthouse texts are Markdown with links; keep the words, cut long ones."""
+    text = _MD_LINK.sub(r"\1", text or "").replace("`", "").strip()
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _accessibility_issues(categories, audits):
+    """The failed accessibility checks (Lighthouse runs axe-core for these).
+
+    Each issue: the check's title (in the requested language), a short
+    explanation, how many elements fail it, and a few of them as examples.
+    The heaviest checks (Lighthouse's own weights) come first.
+    """
+    issues = []
+    for ref in (categories.get("accessibility") or {}).get("auditRefs") or []:
+        audit = audits.get(ref.get("id")) or {}
+        if audit.get("scoreDisplayMode") in SKIP_MODES:
+            continue
+        score = audit.get("score")
+        if score is None or score >= 1:
+            continue
+        items = (audit.get("details") or {}).get("items") or []
+        examples = []
+        for item in items:
+            node = item.get("node") if isinstance(item, dict) else None
+            if not isinstance(node, dict):
+                continue
+            label = node.get("nodeLabel") or node.get("snippet") or ""
+            if label:
+                examples.append(_plain(label, 120))
+            if len(examples) == MAX_EXAMPLES:
+                break
+        issues.append(
+            {
+                "id": audit.get("id", ref.get("id")),
+                "title": _plain(audit.get("title", ""), 200),
+                "description": _plain(audit.get("description", ""), 300),
+                "count": len(items),
+                "weight": ref.get("weight") or 0,
+                "examples": examples,
+            }
+        )
+    issues.sort(key=lambda issue: (issue["weight"], issue["count"]), reverse=True)
+    return issues[:MAX_ACCESSIBILITY_ISSUES]
 
 
 def _summarise(data):
@@ -132,6 +185,7 @@ def _summarise(data):
         "lab": lab,
         "field": field,
         "opportunities": opportunities[:MAX_OPPORTUNITIES],
+        "accessibilityIssues": _accessibility_issues(categories, audits),
         "tech": tech_details(audits),
         "screenshots": screenshots(lighthouse),
     }
