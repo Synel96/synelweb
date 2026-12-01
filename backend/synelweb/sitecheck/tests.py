@@ -1,12 +1,12 @@
 from unittest import mock
 
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from .models import SiteCheck
-from .pagespeed import PageSpeedError, _summarise
+from .pagespeed import PageSpeedError, _accessibility_issues, _summarise
 
 URL = "/api/site-check/"
 
@@ -249,3 +249,55 @@ class PageSpeedClientTests(TestCase):
             with self.subTest(code=code), self.assertRaises(PageSpeedError) as raised:
                 run_pagespeed("https://pelda.hu", "mobile", "hu")
             self.assertEqual(raised.exception.code, expected)
+
+
+class AccessibilityIssuesTests(SimpleTestCase):
+    def test_lists_failed_axe_checks_heaviest_first_with_examples(self):
+        categories = {
+            "accessibility": {
+                "auditRefs": [
+                    {"id": "image-alt", "weight": 10},
+                    {"id": "color-contrast", "weight": 7},
+                    {"id": "html-has-lang", "weight": 7},
+                    {"id": "label", "weight": 7},
+                    {"id": "tabindex", "weight": 7},
+                ]
+            }
+        }
+        audits = {
+            "image-alt": {
+                "id": "image-alt",
+                "title": "Image elements do not have `[alt]` attributes",
+                "description": "Informative elements should aim for short text. [Learn more](https://x.y).",
+                "score": 0,
+                "scoreDisplayMode": "binary",
+                "details": {
+                    "items": [
+                        {"node": {"nodeLabel": "img.hero", "snippet": "<img class=hero>"}},
+                        {"node": {"snippet": "<img src=a.png>"}},
+                        {"node": {"nodeLabel": "c"}},
+                        {"node": {"nodeLabel": "d"}},
+                    ]
+                },
+            },
+            "color-contrast": {
+                "id": "color-contrast",
+                "title": "Low contrast",
+                "score": 0,
+                "scoreDisplayMode": "binary",
+                "details": {"items": [{"node": {"nodeLabel": "p"}}]},
+            },
+            "html-has-lang": {"id": "html-has-lang", "title": "ok", "score": 1, "scoreDisplayMode": "binary"},
+            "label": {"id": "label", "title": "n/a", "score": None, "scoreDisplayMode": "notApplicable"},
+            "tabindex": {"id": "tabindex", "title": "manual", "score": 0, "scoreDisplayMode": "manual"},
+        }
+        issues = _accessibility_issues(categories, audits)
+        self.assertEqual([i["id"] for i in issues], ["image-alt", "color-contrast"])
+        first = issues[0]
+        self.assertEqual(first["title"], "Image elements do not have [alt] attributes")
+        self.assertEqual(first["description"], "Informative elements should aim for short text. Learn more.")
+        self.assertEqual(first["count"], 4)
+        self.assertEqual(first["examples"], ["img.hero", "<img src=a.png>", "c"])
+
+    def test_summary_has_an_empty_list_without_accessibility_data(self):
+        self.assertEqual(SUMMARY["accessibilityIssues"], [])
