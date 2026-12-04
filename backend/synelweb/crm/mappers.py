@@ -376,8 +376,27 @@ class ArticleHandler(ContentHandler):
             "publishedAt": iso(obj.created_at),
             # Newest first, like the site.
             "sortOrder": -int(obj.created_at.timestamp()),
-            "images": image_records(current, extra.get("images")),
+            "images": self._images(current, extra.get("images")),
         }
+
+    @staticmethod
+    def _images(current, saved):
+        """The cover (the post's preview image, role "cover") first, then the
+        images placed in the text (role "inline"). Only the cover has a
+        database column; the others live in the CRM's saved list
+        (CrmLink.extra) and on Cloudinary, linked from the body."""
+        saved = [img for img in (saved or []) if isinstance(img, dict)] if isinstance(saved, list) else []
+        cover = [{**img, "role": "cover"} for img in image_records(current, saved)]
+        taken = {img.get("publicId") for img in cover if img.get("publicId")} | {img.get("url") for img in cover}
+        # Older saves had no roles: their first image was the cover.
+        has_roles = any(img.get("role") for img in saved)
+        candidates = [img for img in saved if img.get("role") != "cover"] if has_roles else saved[1:]
+        inline = [
+            {**img, "role": "inline"}
+            for img in candidates
+            if img.get("url") and img.get("publicId") not in taken and img.get("url") not in taken
+        ]
+        return cover + inline
 
     def apply(self, obj, record):
         title = text(record, "title", 200, required=True, label="Cím")
@@ -406,7 +425,15 @@ class ArticleHandler(ContentHandler):
         obj.category = choice(record, "category", Article.CATEGORY_CHOICES, Article.CATEGORY_PROFESSIONAL, "Kategória")
         obj.is_published = is_published(record)
         obj.created_at = parse_iso(record.get("publishedAt")) or obj.created_at or timezone.now()
-        obj.preview_image = image_public_id(images[0]) if images else None
+        # Every image must be on Cloudinary (the body links to it). The cover is
+        # the one marked "cover" (older CRM saves: the first image).
+        for image in images:
+            image_public_id(image)
+        if any(image.get("role") for image in images):
+            cover = next((image for image in images if image.get("role") == "cover"), None)
+        else:
+            cover = images[0] if images else None
+        obj.preview_image = image_public_id(cover) if cover else None
         obj.save()
 
 
