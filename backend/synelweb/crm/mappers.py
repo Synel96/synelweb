@@ -376,8 +376,31 @@ class ArticleHandler(ContentHandler):
             "publishedAt": iso(obj.created_at),
             # Newest first, like the site.
             "sortOrder": -int(obj.created_at.timestamp()),
-            "images": image_records(current, extra.get("images")),
+            "images": self._images(current, extra.get("images")),
         }
+
+    @staticmethod
+    def _images(current, saved):
+        """The cover (the post's preview image) first, then the images placed
+        in the text. Only the cover has a database column; the others live in
+        the CRM's saved list (CrmLink.extra) and on Cloudinary, linked from the
+        body."""
+        cover = image_records(current, saved)
+        taken = {img.get("publicId") for img in cover if img.get("publicId")} | {
+            img.get("url") for img in cover
+        }
+        # saved[0] was the cover when the CRM last saved: skip it, even if the
+        # cover has since been replaced in the admin.
+        later = saved[1:] if isinstance(saved, list) else []
+        rest = [
+            img
+            for img in later
+            if isinstance(img, dict)
+            and img.get("url")
+            and img.get("publicId") not in taken
+            and img.get("url") not in taken
+        ]
+        return cover + rest
 
     def apply(self, obj, record):
         title = text(record, "title", 200, required=True, label="Cím")
@@ -406,7 +429,9 @@ class ArticleHandler(ContentHandler):
         obj.category = choice(record, "category", Article.CATEGORY_CHOICES, Article.CATEGORY_PROFESSIONAL, "Kategória")
         obj.is_published = is_published(record)
         obj.created_at = parse_iso(record.get("publishedAt")) or obj.created_at or timezone.now()
-        obj.preview_image = image_public_id(images[0]) if images else None
+        # Every image must be on Cloudinary (the body links to it); the first is the cover.
+        public_ids = [image_public_id(image) for image in images]
+        obj.preview_image = public_ids[0] if public_ids else None
         obj.save()
 
 

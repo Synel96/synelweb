@@ -261,6 +261,28 @@ class ArticleTests(CrmApiTestCase):
         self.assertEqual(loaded["publishedAt"], NOW)
         self.assertEqual(loaded["status"], "published")
 
+    def test_images_in_the_text_are_kept_after_the_cover(self):
+        images = [
+            {"id": "c", "url": "https://res.cloudinary.com/x/image/upload/v1/blog/cover.webp", "publicId": "blog/cover", "alt": "Borító", "caption": ""},
+            {"id": "b1", "url": "https://res.cloudinary.com/x/image/upload/v1/blog/menu.webp", "publicId": "blog/menu", "alt": "Mobilmenü", "caption": ""},
+            {"id": "b2", "url": "https://res.cloudinary.com/x/image/upload/v1/blog/form.webp", "publicId": "blog/form", "alt": "", "caption": ""},
+        ]
+        body = "Bevezető\n\n![Mobilmenü](https://res.cloudinary.com/x/image/upload/v1/blog/menu.webp)\n\n## Alcím"
+        record = self.record(images=images, body={"hu": body, "en": "", "de": ""})
+        self.assertTrue(self.upsert("addon:articles:items", record)[0]["ok"])
+        self.assertEqual(str(Article.objects.get().preview_image), "blog/cover")
+        loaded = self.load()["addon:articles:items"][0]
+        self.assertEqual([img["id"] for img in loaded["images"]], ["c", "b1", "b2"])
+        self.assertEqual(loaded["images"][1]["alt"], "Mobilmenü")
+        self.assertIn("blog/menu.webp", loaded["body"]["hu"])
+
+    def test_a_text_image_must_be_on_cloudinary(self):
+        images = [
+            {"id": "c", "url": "https://res.cloudinary.com/x/image/upload/v1/blog/cover.webp", "publicId": "blog/cover"},
+            {"id": "l", "url": "data:image/png;base64,AAA"},
+        ]
+        self.assertIn("Cloudinary", self.upsert("addon:articles:items", self.record(images=images))[0]["error"])
+
 
 class ProjectTests(CrmApiTestCase):
     def setUp(self):
