@@ -35,3 +35,18 @@ class SiteCheckGlobalThrottle(SimpleRateThrottle):
 
     def get_cache_key(self, request, view):
         return self.cache_format % {"scope": self.scope, "ident": "all"}
+
+
+class SiteCheckExplainThrottle(_PerVisitorThrottle):
+    """The AI summary: one per check, plus a few "still working" retries."""
+
+    scope = "site_check_explain"
+
+
+class SiteCheckExplainGlobalThrottle(SimpleRateThrottle):
+    """All visitors together: a daily ceiling on Gemini calls (cost, quota)."""
+
+    scope = "site_check_explain_global"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": "all"}

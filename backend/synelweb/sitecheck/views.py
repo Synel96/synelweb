@@ -3,11 +3,13 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from django.conf import settings
 from django.core.cache import cache
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .ai_summary import summarise
 from .models import SiteCheck
 from .pagespeed import PageSpeedError, run_pagespeed
 from .seo_audit import run_seo_audit
@@ -15,6 +17,8 @@ from .serializers import SiteCheckRequestSerializer
 from .throttles import (
     SiteCheckBurstThrottle,
     SiteCheckDailyThrottle,
+    SiteCheckExplainGlobalThrottle,
+    SiteCheckExplainThrottle,
     SiteCheckGlobalThrottle,
     SiteCheckHourlyThrottle,
 )
@@ -22,6 +26,11 @@ from .throttles import (
 logger = logging.getLogger(__name__)
 
 CACHE_SECONDS = 30 * 60
+# A failed summary is not retried for a while: a quota error or an outage
+# would otherwise be hit again by every visitor of the same result.
+EXPLAIN_FAILURE_SECONDS = 5 * 60
+# Longer than a Gemini call may take (20 s), so a stuck lock frees itself.
+EXPLAIN_LOCK_SECONDS = 60
 ERROR_STATUS = {
     "unreachable": status.HTTP_422_UNPROCESSABLE_ENTITY,
     "quota": status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -35,6 +44,11 @@ ERROR_STATUS = {
 # instead of queueing up and starving the other endpoints.
 MAX_CONCURRENT_CHECKS = 3
 _running_checks = threading.BoundedSemaphore(MAX_CONCURRENT_CHECKS)
+
+
+def check_digest(url, strategy, lang):
+    """The cache identity of one check (the result and its summary share it)."""
+    return hashlib.sha256(f"{url}|{strategy}|{lang}".encode()).hexdigest()
 
 
 def _safe_seo_audit(url):
@@ -65,8 +79,7 @@ class SiteCheckAPIView(APIView):
         strategy = serializer.validated_data["strategy"]
         lang = serializer.validated_data["lang"]
 
-        digest = hashlib.sha256(f"{url}|{strategy}|{lang}".encode()).hexdigest()
-        cache_key = f"sitecheck:{digest}"
+        cache_key = f"sitecheck:{check_digest(url, strategy, lang)}"
         result = cache.get(cache_key)
         if result is None:
             if not _running_checks.acquire(blocking=False):
@@ -103,3 +116,52 @@ class SiteCheckAPIView(APIView):
             except PageSpeedError as error:
                 return Response({"error": error.code}, status=ERROR_STATUS[error.code])
             return {**result, "seo": seo_future.result()}
+
+
+class SiteCheckExplainAPIView(APIView):
+    """A plain-language summary of a check that has just run (Google Gemini).
+
+    The site asks for it right after showing the measured results. It reads
+    the result from the check's cache, so it never runs a check itself; a
+    result that is no longer cached answers 404 {"error": "expired"}. One
+    Gemini call per result at a time: whoever asks meanwhile gets 202 and
+    asks again shortly. Anything else that goes wrong (feature off, Gemini
+    failing) answers 200 {"summary": null}: no summary, never an error page.
+    """
+
+    throttle_classes = [SiteCheckExplainThrottle, SiteCheckExplainGlobalThrottle]
+    authentication_classes = []
+    permission_classes = []
+
+    def post(self, request):
+        serializer = SiteCheckRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        url = serializer.validated_data["url"]
+        strategy = serializer.validated_data["strategy"]
+        lang = serializer.validated_data["lang"]
+
+        digest = check_digest(url, strategy, lang)
+        result = cache.get(f"sitecheck:{digest}")
+        if result is None:
+            return Response({"error": "expired"}, status=status.HTTP_404_NOT_FOUND)
+
+        summary_key = f"sitecheck-explain:{digest}"
+        cached = cache.get(summary_key)
+        if cached is not None:
+            return Response(cached)
+        if not getattr(settings, "GEMINI_API_KEY", ""):
+            return Response({"summary": None})
+
+        lock_key = f"{summary_key}:lock"
+        if not cache.add(lock_key, 1, EXPLAIN_LOCK_SECONDS):
+            return Response({"status": "pending"}, status=status.HTTP_202_ACCEPTED)
+        try:
+            payload = summarise(result, strategy, lang)
+            cache.set(summary_key, payload, CACHE_SECONDS)
+        except Exception as error:  # noqa: BLE001 - no summary is fine, a 500 is not
+            logger.warning("AI summary failed for %s (%s): %s", url, strategy, error)
+            payload = {"summary": None}
+            cache.set(summary_key, payload, EXPLAIN_FAILURE_SECONDS)
+        finally:
+            cache.delete(lock_key)
+        return Response(payload)

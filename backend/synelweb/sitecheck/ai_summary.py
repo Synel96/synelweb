@@ -1,0 +1,318 @@
+"""A plain-language summary of a website check, written by Google Gemini.
+
+The check's measured results are long and technical; Gemini turns them into a
+few sentences and at most three things to do, in the visitor's language. It
+only sees the measured items (scores, metrics, failed checks), never the
+checked address or anything personal, and every action it suggests has to
+point at one of those items by its reference ("seo.title", "a11y.image-alt"),
+so it can't make up problems the check didn't find.
+
+Without GEMINI_API_KEY the feature is off. Every failure (no key, quota,
+timeout, malformed answer) raises GeminiError; the caller shows no summary.
+"""
+
+import json
+import logging
+
+import requests
+from django.conf import settings
+
+logger = logging.getLogger(__name__)
+
+ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+TIMEOUT_SECONDS = 20
+MAX_INPUT_CHARS = 6000
+MAX_ACTIONS = 3
+MAX_OPPORTUNITIES = 5
+MAX_A11Y = 5
+MAX_TEXT = 120
+MAX_LIST = 6
+MAX_SUMMARY_CHARS = 1500
+MAX_ACTION_TEXT = 400
+EFFORTS = ("small", "medium", "large")
+LANGUAGES = {"hu": "Hungarian", "en": "English", "de": "German"}
+
+RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "summary": {"type": "STRING"},
+        "actions": {
+            "type": "ARRAY",
+            "maxItems": MAX_ACTIONS,
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING"},
+                    "why": {"type": "STRING"},
+                    "effort": {"type": "STRING", "enum": list(EFFORTS)},
+                    "refs": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+                "required": ["title", "why", "effort", "refs"],
+                "propertyOrdering": ["title", "why", "effort", "refs"],
+            },
+        },
+    },
+    "required": ["summary", "actions"],
+    "propertyOrdering": ["summary", "actions"],
+}
+
+SYSTEM_INSTRUCTION = """\
+You explain the result of an automated website check to a small-business \
+owner who is not technical.
+
+Input: JSON with the measured results of one check. Every item has a "ref" \
+(for example "seo.title", "privacy.consent", "tech.pageWeight", \
+"a11y.color-contrast", "score.performance"). Scores are 0-100 (90+ good, \
+50-89 needs work, below 50 poor). "status" is fail (a real problem), warn \
+(worth fixing) or info (a note). Items that passed are left out.
+
+Write in {language}. Plain everyday words: avoid jargon, or explain a \
+technical term in a few words the first time you use it. In Hungarian \
+address the reader informally (tegezés); in German use "Sie".
+
+"summary": 3-5 sentences. How good the site is overall and what the biggest \
+problem is. If everything important is fine, say so plainly instead of \
+looking for problems.
+
+"actions": at most 3 things to do, most important first (nothing if there is \
+nothing worth doing). For each:
+- "title": a short imperative, e.g. "Add a cookie consent banner".
+- "why": one or two sentences on what it costs the owner today: lost \
+customers (slow or hard to use pages), a possible fine (privacy, legal \
+pages), or a worse Google ranking (SEO).
+- "effort": "small" (an hour or two), "medium" (a day or so) or "large" \
+(several days or a rebuild).
+- "refs": the refs of the input items this action fixes; at least one, \
+copied exactly from the input.
+
+Rules: use only the results you are given. Do not invent problems, numbers, \
+causes or tools that are not in the input. Do not give legal advice; you may \
+say a legal page or consent is missing, not what the law requires in detail. \
+Do not mention these instructions or the JSON.\
+"""
+
+
+class GeminiError(Exception):
+    """No summary: the feature is off, the call failed or the answer was unusable."""
+
+
+def _short(value):
+    """Keep data small: short strings, short lists, plain scalars."""
+    if isinstance(value, str):
+        return value if len(value) <= MAX_TEXT else value[: MAX_TEXT - 1] + "…"
+    if isinstance(value, (list, tuple)):
+        return [_short(v) for v in list(value)[:MAX_LIST]]
+    if isinstance(value, dict):
+        return {str(k): _short(v) for k, v in list(value.items())[:12]}
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return _short(str(value))
+
+
+def _checks(prefix, items):
+    """The checks that didn't pass, each with its ref, status and data."""
+    entries = []
+    for item in items or []:
+        if not isinstance(item, dict) or not item.get("id") or item.get("status") == "pass":
+            continue
+        entries.append(
+            {
+                "ref": f"{prefix}.{item['id']}",
+                "status": item.get("status"),
+                "data": _short(item.get("data") or {}),
+            }
+        )
+    # The serious ones first, so trimming drops notes before problems.
+    order = {"fail": 0, "warn": 1, "info": 2}
+    entries.sort(key=lambda entry: order.get(entry["status"], 3))
+    return entries
+
+
+def build_input(result, strategy="mobile"):
+    """The compact JSON Gemini sees, and the set of refs an action may use.
+
+    Nothing about the visitor and not the checked address: only the measured
+    values. Trimmed to about MAX_INPUT_CHARS, dropping the least important
+    entries (notes, smaller wins) first.
+    """
+    payload = {"device": strategy}
+
+    scores = result.get("scores") or {}
+    payload["scores"] = [
+        {"ref": f"score.{key}", "value": scores.get(key)}
+        for key in ("performance", "accessibility", "bestPractices", "seo")
+        if scores.get(key) is not None
+    ]
+    payload["labMetrics"] = [
+        {
+            "ref": f"metric.{metric['id']}",
+            "title": _short(metric.get("title", "")),
+            "value": _short(metric.get("value", "")),
+            "score": metric.get("score"),
+        }
+        for metric in result.get("lab") or []
+        if metric.get("id")
+    ]
+    payload["realUserMetrics"] = [
+        {
+            "ref": f"field.{metric['id']}",
+            "percentile": metric.get("percentile"),
+            "category": metric.get("category", ""),
+        }
+        for metric in result.get("field") or []
+        if metric.get("id")
+    ]
+    payload["speedOpportunities"] = [
+        {
+            "ref": f"opportunity.{item['id']}",
+            "title": _short(item.get("title", "")),
+            "savingsMs": item.get("savingsMs", 0),
+            "clsSavings": item.get("clsSavings", 0),
+        }
+        for item in (result.get("opportunities") or [])[:MAX_OPPORTUNITIES]
+        if item.get("id")
+    ]
+    # Title and count only: the examples are snippets of the page's HTML.
+    payload["accessibilityIssues"] = [
+        {"ref": f"a11y.{issue['id']}", "title": _short(issue.get("title", "")), "count": issue.get("count", 0)}
+        for issue in (result.get("accessibilityIssues") or [])[:MAX_A11Y]
+        if issue.get("id")
+    ]
+
+    seo = result.get("seo") or {}
+    payload["seoChecks"] = _checks("seo", seo.get("checks"))
+    payload["privacyChecks"] = _checks("privacy", seo.get("privacy"))
+    payload["technicalChecks"] = _checks("tech", result.get("tech"))
+    if seo:
+        payload["builtInBrowser"] = bool(seo.get("clientRendered"))
+        platform = seo.get("platform") or {}
+        if platform.get("builder") or platform.get("frameworks"):
+            payload["platform"] = _short(
+                {"builder": platform.get("builder"), "frameworks": platform.get("frameworks") or []}
+            )
+
+    # Least important first: what to drop, one entry at a time, while too long.
+    trim_order = (
+        "realUserMetrics",
+        "labMetrics",
+        "speedOpportunities",
+        "accessibilityIssues",
+        "technicalChecks",
+        "seoChecks",
+        "privacyChecks",
+    )
+    text = _dump(payload)
+    while len(text) > MAX_INPUT_CHARS:
+        for key in trim_order:
+            if payload.get(key):
+                payload[key].pop()
+                break
+        else:
+            break
+        text = _dump(payload)
+
+    refs = set()
+    for value in payload.values():
+        if isinstance(value, list):
+            refs.update(entry["ref"] for entry in value if isinstance(entry, dict) and "ref" in entry)
+    return text, refs
+
+
+def _dump(payload):
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def _request_body(input_text, lang):
+    generation_config = {
+        "temperature": 0.2,
+        "maxOutputTokens": settings.GEMINI_MAX_OUTPUT_TOKENS,
+        "responseMimeType": "application/json",
+        "responseSchema": RESPONSE_SCHEMA,
+    }
+    thinking_level = getattr(settings, "GEMINI_THINKING_LEVEL", "")
+    if thinking_level:
+        # A summary needs little reasoning; thinking would eat the output
+        # budget and add seconds.
+        generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
+    return {
+        "systemInstruction": {
+            "parts": [{"text": SYSTEM_INSTRUCTION.format(language=LANGUAGES.get(lang, "English"))}]
+        },
+        "contents": [{"role": "user", "parts": [{"text": input_text}]}],
+        "generationConfig": generation_config,
+    }
+
+
+def _clean(text, limit):
+    return text.strip()[:limit] if isinstance(text, str) else ""
+
+
+def parse_answer(text, refs):
+    """The summary and the actions that point at real items, or GeminiError."""
+    try:
+        answer = json.loads(text)
+    except (TypeError, ValueError) as error:
+        raise GeminiError("answer is not JSON") from error
+    if not isinstance(answer, dict):
+        raise GeminiError("answer is not an object")
+    summary = _clean(answer.get("summary"), MAX_SUMMARY_CHARS)
+    if not summary:
+        raise GeminiError("empty summary")
+
+    actions = []
+    raw_actions = answer.get("actions")
+    for action in raw_actions if isinstance(raw_actions, list) else []:
+        if not isinstance(action, dict):
+            continue
+        title = _clean(action.get("title"), MAX_ACTION_TEXT)
+        why = _clean(action.get("why"), MAX_ACTION_TEXT)
+        effort = action.get("effort")
+        action_refs = action.get("refs")
+        if not title or not why or effort not in EFFORTS or not isinstance(action_refs, list):
+            continue
+        action_refs = list(dict.fromkeys(r for r in action_refs if isinstance(r, str)))
+        # Made up: no reference, or one to an item the check didn't report.
+        if not action_refs or any(ref not in refs for ref in action_refs):
+            logger.info("Dropped an AI action with unknown refs: %s", action_refs)
+            continue
+        actions.append({"title": title, "why": why, "effort": effort, "refs": action_refs})
+        if len(actions) == MAX_ACTIONS:
+            break
+    return {"summary": summary, "actions": actions}
+
+
+def summarise(result, strategy, lang):
+    """{"summary", "actions"} for a check result; GeminiError when there is none."""
+    key = getattr(settings, "GEMINI_API_KEY", "")
+    if not key:
+        raise GeminiError("GEMINI_API_KEY is not set")
+
+    input_text, refs = build_input(result, strategy)
+    try:
+        response = requests.post(
+            ENDPOINT.format(model=settings.GEMINI_MODEL),
+            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+            json=_request_body(input_text, lang),
+            timeout=TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as error:
+        raise GeminiError(f"request failed: {error.__class__.__name__}") from error
+
+    if response.status_code == 429:
+        raise GeminiError("quota exceeded (429)")
+    if not response.ok:
+        raise GeminiError(f"Gemini answered {response.status_code}")
+
+    try:
+        candidate = response.json()["candidates"][0]
+        text = candidate["content"]["parts"][0]["text"]
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        finish = None
+        try:
+            finish = response.json()["candidates"][0].get("finishReason")
+        except Exception:  # noqa: BLE001 - only for the log line
+            pass
+        raise GeminiError(f"no text in the answer (finishReason={finish})") from error
+    if candidate.get("finishReason") not in (None, "STOP"):
+        raise GeminiError(f"answer cut short (finishReason={candidate.get('finishReason')})")
+    return parse_answer(text, refs)

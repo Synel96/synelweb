@@ -1,0 +1,289 @@
+import json
+from unittest import mock
+
+import requests
+from django.core.cache import cache
+from django.test import SimpleTestCase, override_settings
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from .ai_summary import MAX_INPUT_CHARS, GeminiError, build_input, parse_answer, summarise
+from .views import check_digest
+
+URL = "/api/site-check/explain/"
+SITE = "https://pelda.hu"
+
+RESULT = {
+    "finalUrl": "https://pelda.hu/",
+    "scores": {"performance": 48, "accessibility": 91, "bestPractices": 100, "seo": 83},
+    "lab": [{"id": "largest-contentful-paint", "title": "LCP", "value": "4,1 s", "score": 0.2}],
+    "field": [{"id": "lcp", "percentile": 3200, "category": "AVERAGE"}],
+    "opportunities": [
+        {"id": "render-blocking-resources", "title": "Render blocking", "savingsMs": 2100, "clsSavings": 0, "value": ""}
+    ],
+    "accessibilityIssues": [
+        {
+            "id": "image-alt",
+            "title": "Images without alt",
+            "description": "…",
+            "count": 4,
+            "weight": 10,
+            "examples": ["<img src=kovacs.janos@pelda.hu>"],
+        }
+    ],
+    "tech": [
+        {"id": "pageWeight", "status": "fail", "data": {"kb": 4200, "requests": 90}},
+        {"id": "fonts", "status": "pass", "data": {"count": 2, "kb": 40}},
+    ],
+    "screenshots": {"final": "data:image/jpeg;base64,AAAA", "filmstrip": []},
+    "seo": {
+        "finalUrl": "https://pelda.hu/",
+        "checks": [
+            {"id": "title", "status": "warn", "data": {"length": 12}},
+            {"id": "h1", "status": "pass", "data": {"count": 1}},
+        ],
+        "privacy": [
+            {"id": "consent", "status": "fail", "data": {"tracking": 2, "found": False}},
+            {"id": "privacyPolicy", "status": "pass", "data": {}},
+        ],
+        "platform": {"builder": "WordPress", "frameworks": [], "addons": [], "theme": None, "kind": "builder"},
+        "clientRendered": False,
+    },
+}
+
+GOOD_ANSWER = {
+    "summary": "Az oldal lassú, és sütifigyelmeztetés nélkül követi a látogatókat.",
+    "actions": [
+        {"title": "Tegyen ki sütibannert", "why": "Bírság kockázata.", "effort": "small", "refs": ["privacy.consent"]},
+        {"title": "Gyorsítsa az oldalt", "why": "Elvesző ügyfelek.", "effort": "medium", "refs": ["tech.pageWeight", "score.performance"]},
+        {"title": "Javítsa a címet", "why": "Rosszabb Google-helyezés.", "effort": "small", "refs": ["seo.title"]},
+    ],
+}
+
+
+def gemini_response(answer, status_code=200, finish="STOP"):
+    text = answer if isinstance(answer, str) else json.dumps(answer)
+    body = {"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": finish}]}
+    return mock.Mock(ok=200 <= status_code < 300, status_code=status_code, json=lambda: body)
+
+
+class BuildInputTests(SimpleTestCase):
+    def test_refs_for_every_measured_item_but_not_passed_checks(self):
+        _text, refs = build_input(RESULT, "mobile")
+
+        self.assertEqual(
+            refs,
+            {
+                "score.performance",
+                "score.accessibility",
+                "score.bestPractices",
+                "score.seo",
+                "metric.largest-contentful-paint",
+                "field.lcp",
+                "opportunity.render-blocking-resources",
+                "a11y.image-alt",
+                "seo.title",
+                "privacy.consent",
+                "tech.pageWeight",
+            },
+        )
+
+    def test_leaves_out_the_address_html_examples_and_screenshots(self):
+        text, _refs = build_input(RESULT, "mobile")
+
+        self.assertNotIn("pelda.hu", text)
+        self.assertNotIn("kovacs", text)
+        self.assertNotIn("base64", text)
+        self.assertEqual(json.loads(text)["device"], "mobile")
+
+    def test_long_input_is_trimmed_and_keeps_the_problems(self):
+        big = {
+            **RESULT,
+            "tech": [{"id": f"t{n}", "status": "info", "data": {"note": "x" * 100}} for n in range(80)],
+        }
+        text, refs = build_input(big, "desktop")
+
+        self.assertLessEqual(len(text), MAX_INPUT_CHARS)
+        self.assertIn("privacy.consent", refs)
+        self.assertIn("seo.title", refs)
+
+
+class ParseAnswerTests(SimpleTestCase):
+    REFS = {"privacy.consent", "seo.title"}
+
+    def test_drops_actions_pointing_at_items_that_were_not_measured(self):
+        answer = {
+            "summary": "Rendben.",
+            "actions": [
+                {"title": "A", "why": "a", "effort": "small", "refs": ["privacy.consent"]},
+                {"title": "B", "why": "b", "effort": "small", "refs": ["seo.made-up"]},
+                {"title": "C", "why": "c", "effort": "small", "refs": ["seo.title", "tech.nope"]},
+                {"title": "D", "why": "d", "effort": "small", "refs": []},
+                {"title": "E", "why": "e", "effort": "huge", "refs": ["seo.title"]},
+            ],
+        }
+        parsed = parse_answer(json.dumps(answer), self.REFS)
+
+        self.assertEqual([a["title"] for a in parsed["actions"]], ["A"])
+
+    def test_malformed_json_or_empty_summary_gives_no_summary(self):
+        for text in ["{nem json", "[]", json.dumps({"summary": "  ", "actions": []})]:
+            with self.subTest(text=text), self.assertRaises(GeminiError):
+                parse_answer(text, self.REFS)
+
+
+@override_settings(GEMINI_API_KEY="teszt-kulcs", GEMINI_MODEL="gemini-teszt")
+class GeminiClientTests(SimpleTestCase):
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_sends_the_key_schema_and_language(self, post):
+        post.return_value = gemini_response(GOOD_ANSWER)
+
+        parsed = summarise(RESULT, "mobile", "de")
+
+        self.assertEqual(len(parsed["actions"]), 3)
+        args, kwargs = post.call_args
+        self.assertIn("/models/gemini-teszt:generateContent", args[0])
+        self.assertEqual(kwargs["headers"]["x-goog-api-key"], "teszt-kulcs")
+        self.assertEqual(kwargs["timeout"], 20)
+        body = kwargs["json"]
+        config = body["generationConfig"]
+        self.assertEqual((config["temperature"], config["responseMimeType"]), (0.2, "application/json"))
+        self.assertIn("actions", config["responseSchema"]["properties"])
+        self.assertIn("German", body["systemInstruction"]["parts"][0]["text"])
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_failures_raise(self, post):
+        cases = {
+            "timeout": requests.Timeout(),
+            "quota": gemini_response({}, status_code=429),
+            "server": gemini_response({}, status_code=500),
+            "cut short": gemini_response('{"summary": "Az old', finish="MAX_TOKENS"),
+        }
+        for name, outcome in cases.items():
+            post.reset_mock(side_effect=True, return_value=True)
+            if isinstance(outcome, Exception):
+                post.side_effect = outcome
+            else:
+                post.return_value = outcome
+            with self.subTest(name), self.assertRaises(GeminiError):
+                summarise(RESULT, "mobile", "hu")
+
+    @override_settings(GEMINI_API_KEY="")
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_without_a_key_nothing_is_sent(self, post):
+        with self.assertRaises(GeminiError):
+            summarise(RESULT, "mobile", "hu")
+        post.assert_not_called()
+
+
+@override_settings(GEMINI_API_KEY="teszt-kulcs")
+class ExplainAPITests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.cache_result()
+
+    def cache_result(self, url=SITE, strategy="mobile", lang="hu"):
+        cache.set(f"sitecheck:{check_digest(url, strategy, lang)}", RESULT, 60)
+
+    def post(self, payload=None, ip="203.0.113.10"):
+        payload = payload or {"url": SITE, "strategy": "mobile", "lang": "hu"}
+        return self.client.post(
+            URL, payload, format="json", secure=True, HTTP_X_FORWARDED_FOR=ip, REMOTE_ADDR="10.0.0.1"
+        )
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_summarises_a_cached_check(self, post):
+        post.return_value = gemini_response(GOOD_ANSWER)
+
+        response = self.post()
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["summary"], GOOD_ANSWER["summary"])
+        self.assertEqual([a["refs"][0] for a in response.data["actions"]], ["privacy.consent", "tech.pageWeight", "seo.title"])
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_made_up_refs_are_filtered_out(self, post):
+        answer = {**GOOD_ANSWER, "actions": [{**GOOD_ANSWER["actions"][0], "refs": ["privacy.gdprFine"]}]}
+        post.return_value = gemini_response(answer)
+
+        response = self.post()
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["actions"], [])
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_any_gemini_failure_answers_200_without_summary(self, post):
+        outcomes = {
+            "malformed json": gemini_response("{nem json"),
+            "timeout": requests.Timeout(),
+            "quota": gemini_response({}, status_code=429),
+            "crash": RuntimeError("boom"),
+        }
+        for name, outcome in outcomes.items():
+            cache.clear()
+            self.cache_result()
+            post.reset_mock(side_effect=True, return_value=True)
+            if isinstance(outcome, Exception):
+                post.side_effect = outcome
+            else:
+                post.return_value = outcome
+            with self.subTest(name), self.assertLogs("sitecheck.views", "WARNING"):
+                response = self.post()
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.data, {"summary": None})
+
+    @override_settings(GEMINI_API_KEY="")
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_without_a_key_the_summary_is_null_and_gemini_is_not_called(self, post):
+        response = self.post()
+
+        self.assertEqual((response.status_code, response.data), (200, {"summary": None}))
+        post.assert_not_called()
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_second_request_is_served_from_the_cache(self, post):
+        post.return_value = gemini_response(GOOD_ANSWER)
+
+        first = self.post()
+        second = self.post()
+
+        post.assert_called_once()
+        self.assertEqual(first.data, second.data)
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_a_check_that_is_no_longer_cached_is_expired(self, post):
+        response = self.post({"url": "https://masik.hu", "strategy": "mobile", "lang": "hu"})
+
+        self.assertEqual((response.status_code, response.data), (404, {"error": "expired"}))
+        post.assert_not_called()
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_while_one_summary_is_written_others_are_told_to_retry(self, post):
+        cache.add(f"sitecheck-explain:{check_digest(SITE, 'mobile', 'hu')}:lock", 1, 60)
+
+        response = self.post()
+
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+        post.assert_not_called()
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_too_many_requests_from_one_visitor_are_refused(self, post):
+        from .throttles import SiteCheckExplainThrottle
+
+        post.return_value = gemini_response(GOOD_ANSWER)
+        with mock.patch.object(SiteCheckExplainThrottle, "THROTTLE_RATES", {"site_check_explain": "2/min"}):
+            codes = [self.post().status_code for _ in range(3)]
+
+        self.assertEqual(codes, [200, 200, status.HTTP_429_TOO_MANY_REQUESTS])
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_the_daily_ceiling_applies_to_all_visitors_together(self, post):
+        from .throttles import SiteCheckExplainGlobalThrottle
+
+        post.return_value = gemini_response(GOOD_ANSWER)
+        rates = {"site_check_explain_global": "1/day"}
+        with mock.patch.object(SiteCheckExplainGlobalThrottle, "THROTTLE_RATES", rates):
+            first = self.post(ip="203.0.113.1")
+            second = self.post(ip="203.0.113.2")
+
+        self.assertEqual((first.status_code, second.status_code), (200, status.HTTP_429_TOO_MANY_REQUESTS))
