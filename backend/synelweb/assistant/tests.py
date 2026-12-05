@@ -103,6 +103,7 @@ class ChatTests(SimpleTestCase):
         self.assertIn("Hungarian", instruction)
         self.assertIn("FACTS", instruction)
         self.assertIn("-tól", instruction)
+        self.assertIn("recommend the fitting service from the price list by its name", instruction)
         self.assertEqual([c["role"] for c in body["contents"]], ["user", "model", "user"])
         self.assertEqual(body["generationConfig"]["thinkingConfig"], {"thinkingLevel": "low"})
         self.assertNotIn("thinkingConfig", chat._request_body(QUESTION, "en", thinking=False)["generationConfig"])
