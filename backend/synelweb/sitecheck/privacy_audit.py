@@ -95,10 +95,39 @@ _TAGS = re.compile(r"<[^>]+>")
 
 
 def _links(html):
-    """(href, visible text) of every link, lowercased."""
+    """(href, visible text) of every link; the text lowercased, the href as written."""
     for attributes, inner in _LINK.findall(html):
         href = (_HREF.search(attributes) or [None, ""])[1]
-        yield href.lower(), _TAGS.sub(" ", inner).lower()
+        yield href, _TAGS.sub(" ", inner).lower()
+
+
+def _contains(haystack, needle):
+    # Short needles (ászf, agb, gdpr) only as whole words.
+    if len(needle) <= 4:
+        return re.search(rf"(?<![a-zá-ű]){re.escape(needle)}(?![a-zá-ű])", haystack) is not None
+    return needle in haystack
+
+
+def legal_link_targets(html, scripts=""):
+    """The href of the first link to each legal page, or None when missing.
+
+    Links of the HTML come first; a page built in the browser only has the
+    router paths of its JavaScript. The href is returned as written (paths
+    can be case-sensitive), matched lowercased.
+    """
+    links = list(_links(html))
+    links += [(path, "") for path in _SCRIPT_PATH.findall(scripts)]
+    targets = {}
+    for key, needles in LEGAL_LINKS.items():
+        targets[key] = next(
+            (
+                href
+                for href, text in links
+                if any(_contains(href.lower(), needle) or _contains(text, needle) for needle in needles)
+            ),
+            None,
+        )
+    return targets
 
 
 def privacy_audit(html, headers, platform, scripts=""):
@@ -132,25 +161,9 @@ def privacy_audit(html, headers, platform, scripts=""):
         # embeds (a map, a video): worth a click-to-load, not an alarm.
         consent_status = "fail" if tracking_pixels else "warn"
 
-    links = list(_links(html))
-    # Router links of a page built in the browser: only the path is known.
-    links += [(path, "") for path in _SCRIPT_PATH.findall(script_text)]
-
-    def contains(haystack, needle):
-        # Short needles (ászf, agb, gdpr) only as whole words.
-        if len(needle) <= 4:
-            return re.search(rf"(?<![a-zá-ű]){re.escape(needle)}(?![a-zá-ű])", haystack) is not None
-        return needle in haystack
-
-    def has_link(key):
-        needles = LEGAL_LINKS[key]
-        return any(
-            any(contains(href, needle) or contains(text, needle) for needle in needles)
-            for href, text in links
-        )
+    found = {key: href is not None for key, href in legal_link_targets(html, scripts).items()}
 
     is_shop = bool(platform and ("WooCommerce" in platform.get("addons", []) or platform.get("builder") in SHOP_BUILDERS))
-    found = {key: has_link(key) for key in LEGAL_LINKS}
     # Tracking but no separate cookie notice: fine if the privacy notice
     # covers the cookies, which only a reader can tell. A hint, not a warning.
     if found["cookiePolicy"]:

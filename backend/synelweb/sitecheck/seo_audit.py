@@ -13,7 +13,8 @@ from urllib.parse import urljoin, urlsplit
 
 from .platform import detect_platform
 from .page_scripts import fetch_page_scripts
-from .privacy_audit import privacy_audit
+from .legal_pages import apply_legal_page_findings, check_legal_pages
+from .privacy_audit import legal_link_targets, privacy_audit
 from .safe_fetch import FetchError, safe_get
 
 logger = logging.getLogger(__name__)
@@ -356,10 +357,17 @@ def run_seo_audit(url):
     checks += _site_files(final_url)
     html = body.decode("utf-8", "replace")
     platform = detect_platform(html, headers)
+    scripts = fetch_page_scripts(final_url, html)
+    privacy = privacy_audit(html, headers, platform, scripts)
+    try:
+        findings = check_legal_pages(final_url, legal_link_targets(html, scripts), html)
+        apply_legal_page_findings(privacy, findings)
+    except Exception:  # noqa: BLE001 - an extra must never break the check
+        logger.exception("Legal page check failed for %s", final_url)
     return {
         "finalUrl": final_url,
         "checks": checks,
         "clientRendered": client_rendered,
         "platform": platform,
-        "privacy": privacy_audit(html, headers, platform, fetch_page_scripts(final_url, html)),
+        "privacy": privacy,
     }
