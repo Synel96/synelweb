@@ -29,8 +29,9 @@ logger = logging.getLogger(__name__)
 
 CHECKED = ("privacyPolicy", "imprint", "terms")
 MAX_PAGE_BYTES = 1024 * 1024
-# Text a legal page has beyond the home page's (menu, footer, ...). A real
-# imprint is a few hundred characters; a privacy notice or terms far more.
+# Text a legal page has of its own: the blocks of text the home page doesn't
+# also have (menu, footer, ...). A real imprint is a few hundred characters;
+# a privacy notice or terms far more.
 MIN_OWN_TEXT = {"imprint": 60, "privacyPolicy": 300, "terms": 300}
 # Below this much text, with scripts, the page is drawn in the browser.
 CLIENT_RENDERED_TEXT = 200
@@ -95,6 +96,22 @@ def page_text(html):
     return _SPACE.sub(" ", html_lib.unescape(text)).strip()
 
 
+def text_blocks(html):
+    """The page's text, block by block (the text between two tags)."""
+    blocks = (_SPACE.sub(" ", html_lib.unescape(part)).strip() for part in _TAG.split(_DROP.sub(" ", html)))
+    return [block for block in blocks if block]
+
+
+def own_text_length(html, home_blocks):
+    """How much of the page's text the home page doesn't also have.
+
+    Comparing whole lengths would make a legal page of a content-rich home
+    page look empty: a 2,000 character imprint is shorter than such a home
+    page, though all of it is its own text.
+    """
+    return sum(len(block) for block in text_blocks(html) if block not in home_blocks)
+
+
 def _is_hungarian(html, text):
     lang = _LANG.search(html)
     if lang:
@@ -109,7 +126,7 @@ def _resolve(base_url, href):
     return url if urlsplit(url).scheme in ("http", "https") else None
 
 
-def inspect_legal_page(key, html, home_text_length):
+def inspect_legal_page(key, html, home_blocks):
     """The findings of one fetched legal page (no fetching here)."""
     text = page_text(html)
     lowered = text.lower()
@@ -123,7 +140,7 @@ def inspect_legal_page(key, html, home_text_length):
         return {"checked": False}
 
     findings = {"checked": True}
-    if len(text) - home_text_length < MIN_OWN_TEXT[key]:
+    if own_text_length(html, home_blocks) < MIN_OWN_TEXT[key]:
         findings["empty"] = True
         return findings
 
@@ -169,7 +186,7 @@ def check_legal_pages(base_url, targets, home_html):
     urls = {key: url for key, url in urls.items() if url}
     if not urls:
         return {}
-    home_text_length = len(page_text(home_html))
+    home_blocks = set(text_blocks(home_html))
     with ThreadPoolExecutor(max_workers=len(urls)) as pool:
         fetched = dict(zip(urls, pool.map(_fetch, urls.values())))
 
@@ -180,7 +197,7 @@ def check_legal_pages(base_url, targets, home_html):
         elif page["status"] >= 400:
             results[key] = {"broken": True, "httpStatus": page["status"]}
         else:
-            results[key] = inspect_legal_page(key, page["html"], home_text_length)
+            results[key] = inspect_legal_page(key, page["html"], home_blocks)
     return results
 
 
