@@ -68,6 +68,14 @@ def gemini_response(answer, status_code=200, finish="STOP"):
 
 
 class BuildInputTests(SimpleTestCase):
+    def test_passed_checks_are_listed_as_strengths_with_their_details(self):
+        text, _refs = build_input(RESULT, "mobile")
+
+        passed = {entry["ref"]: entry["data"] for entry in json.loads(text)["passedChecks"]}
+        self.assertEqual(passed["tech.fonts"], {"count": 2, "kb": 40})
+        self.assertEqual(passed["seo.h1"], {"count": 1})
+        self.assertIn("privacy.privacyPolicy", passed)
+
     def test_refs_for_every_measured_item_but_not_passed_checks(self):
         _text, refs = build_input(RESULT, "mobile")
 
@@ -110,6 +118,19 @@ class BuildInputTests(SimpleTestCase):
 
 class ParseAnswerTests(SimpleTestCase):
     REFS = {"privacy.consent", "seo.title"}
+
+    def test_keeps_how_to_fix_when_given(self):
+        answer = {
+            "summary": "Első bekezdés.\n\nMásodik bekezdés.",
+            "actions": [
+                {"title": "A", "why": "a", "how": "Így.", "effort": "small", "refs": ["privacy.consent"]},
+                {"title": "B", "why": "b", "effort": "small", "refs": ["seo.title"]},
+            ],
+        }
+        parsed = parse_answer(json.dumps(answer), self.REFS)
+        self.assertEqual(parsed["summary"], "Első bekezdés.\n\nMásodik bekezdés.")
+        self.assertEqual(parsed["actions"][0]["how"], "Így.")
+        self.assertNotIn("how", parsed["actions"][1])
 
     def test_drops_actions_pointing_at_items_that_were_not_measured(self):
         answer = {

@@ -45,14 +45,14 @@ ATTEMPTS = 2
 # Answers after which the next model is tried: out of quota (429), the
 # model unknown or not allowed for the key (404, 403), Google failing (5xx).
 NEXT_MODEL_STATUSES = {403, 404, 429, 500, 502, 503, 504}
-MAX_INPUT_CHARS = 6000
-MAX_ACTIONS = 3
+MAX_INPUT_CHARS = 9000
+MAX_ACTIONS = 5
 MAX_OPPORTUNITIES = 5
 MAX_A11Y = 5
 MAX_TEXT = 120
 MAX_LIST = 6
-MAX_SUMMARY_CHARS = 1500
-MAX_ACTION_TEXT = 400
+MAX_SUMMARY_CHARS = 3000
+MAX_ACTION_TEXT = 600
 EFFORTS = ("small", "medium", "large")
 LANGUAGES = {"hu": "Hungarian", "en": "English", "de": "German"}
 
@@ -68,11 +68,12 @@ RESPONSE_SCHEMA = {
                 "properties": {
                     "title": {"type": "STRING"},
                     "why": {"type": "STRING"},
+                    "how": {"type": "STRING"},
                     "effort": {"type": "STRING", "enum": list(EFFORTS)},
                     "refs": {"type": "ARRAY", "items": {"type": "STRING"}},
                 },
-                "required": ["title", "why", "effort", "refs"],
-                "propertyOrdering": ["title", "why", "effort", "refs"],
+                "required": ["title", "why", "how", "effort", "refs"],
+                "propertyOrdering": ["title", "why", "how", "effort", "refs"],
             },
         },
     },
@@ -82,32 +83,53 @@ RESPONSE_SCHEMA = {
 
 SYSTEM_INSTRUCTION = """\
 You explain the result of an automated website check to a small-business \
-owner who is not technical.
+owner who is not technical, like a friendly expert who has looked at the \
+site closely.
 
-Input: JSON with the measured results of one check. Every item has a "ref" \
-(for example "seo.title", "privacy.consent", "tech.pageWeight", \
-"a11y.color-contrast", "score.performance"). Scores are 0-100 (90+ good, \
-50-89 needs work, below 50 poor). "status" is fail (a real problem), warn \
-(worth fixing) or info (a note). Items that passed are left out.
+Input: JSON with the measured results of one check. Problems and notes \
+have a "ref" (for example "seo.title", "privacy.consent", "tech.pageWeight", \
+"a11y.color-contrast", "score.performance") and a "status": fail (a real \
+problem), warn (worth fixing) or info (a note). "passedChecks" lists what \
+the site already does right, with the measured details. Scores are the four \
+Lighthouse scores, 0-100 (90+ good, 50-89 needs work, below 50 poor).
 
 Write in {language}. Plain everyday words: avoid jargon, or explain a \
 technical term in a few words the first time you use it. In Hungarian \
 address the reader informally (tegezés); in German use "Sie".
 
-"summary": 3-5 sentences. How good the site is overall and what the biggest \
-problem is. If everything important is fine, say so plainly instead of \
-looking for problems.
+Do not base your opinion on the four scores alone, and don't just repeat \
+them: a site can score 100 and still lack a privacy notice, or score lower \
+for one heavy image. Look at every area of the input and use the concrete \
+measured details: loading times in seconds, page weight in kB, number of \
+requests, images without a description, structured data types, sitemap, \
+consent banner, legal pages, the platform the site is built on. Pick what \
+really matters for this site: the things that are genuinely good and the \
+things that must be fixed. Leave out details that make no difference to \
+the owner.
 
-"actions": at most 3 things to do, most important first (nothing if there is \
+"summary": three short paragraphs, separated by a blank line, 7-10 \
+sentences in all:
+1. The overall picture in a sentence or two, in concrete terms.
+2. What is already done well, naming specific things from passedChecks \
+and the measurements (speed, search engines, privacy and legal pages, \
+technical build, accessibility), so the owner knows what to keep.
+3. What holds the site back most and what it costs: lost visitors, a worse \
+Google ranking or a possible fine. If nothing important is wrong, say so \
+plainly and mention the smaller things worth polishing, without inventing \
+problems.
+
+"actions": at most 5 things to do, most important first (none if there is \
 nothing worth doing). For each:
 - "title": a short imperative, e.g. "Add a cookie consent banner".
-- "why": one or two sentences on what it costs the owner today: lost \
-customers (slow or hard to use pages), a possible fine (privacy, legal \
-pages), or a worse Google ranking (SEO).
+- "why": two or three sentences on what it costs the owner today, with the \
+measured numbers from the input.
+- "how": one or two sentences on what concretely to change, in general \
+terms (e.g. "compress the photos on the home page and serve them in WebP"), \
+without naming products or services that are not in the input.
 - "effort": "small" (an hour or two), "medium" (a day or so) or "large" \
 (several days or a rebuild).
-- "refs": the refs of the input items this action fixes; at least one, \
-copied exactly from the input.
+- "refs": the refs of the input problems this action fixes; at least one, \
+copied exactly from the input (never from passedChecks).
 
 Rules: use only the results you are given. Do not invent problems, numbers, \
 causes or tools that are not in the input. Do not give legal advice; you may \
@@ -150,6 +172,15 @@ def _checks(prefix, items):
     order = {"fail": 0, "warn": 1, "info": 2}
     entries.sort(key=lambda entry: order.get(entry["status"], 3))
     return entries
+
+
+def _passed(prefix, items):
+    """The checks that passed, with their measured details (for strengths)."""
+    return [
+        {"ref": f"{prefix}.{item['id']}", "data": _short(item.get("data") or {})}
+        for item in items or []
+        if isinstance(item, dict) and item.get("id") and item.get("status") == "pass"
+    ]
 
 
 def build_input(result, strategy="mobile"):
@@ -207,6 +238,9 @@ def build_input(result, strategy="mobile"):
     payload["seoChecks"] = _checks("seo", seo.get("checks"))
     payload["privacyChecks"] = _checks("privacy", seo.get("privacy"))
     payload["technicalChecks"] = _checks("tech", result.get("tech"))
+    payload["passedChecks"] = (
+        _passed("seo", seo.get("checks")) + _passed("privacy", seo.get("privacy")) + _passed("tech", result.get("tech"))
+    )
     if seo:
         payload["builtInBrowser"] = bool(seo.get("clientRendered"))
         platform = seo.get("platform") or {}
@@ -217,6 +251,7 @@ def build_input(result, strategy="mobile"):
 
     # Least important first: what to drop, one entry at a time, while too long.
     trim_order = (
+        "passedChecks",
         "realUserMetrics",
         "labMetrics",
         "speedOpportunities",
@@ -236,8 +271,9 @@ def build_input(result, strategy="mobile"):
         text = _dump(payload)
 
     refs = set()
-    for value in payload.values():
-        if isinstance(value, list):
+    for name, value in payload.items():
+        # Passed checks show strengths; an action can't "fix" them.
+        if name != "passedChecks" and isinstance(value, list):
             refs.update(entry["ref"] for entry in value if isinstance(entry, dict) and "ref" in entry)
     return text, refs
 
@@ -290,6 +326,7 @@ def parse_answer(text, refs):
             continue
         title = _clean(action.get("title"), MAX_ACTION_TEXT)
         why = _clean(action.get("why"), MAX_ACTION_TEXT)
+        how = _clean(action.get("how"), MAX_ACTION_TEXT)
         effort = action.get("effort")
         action_refs = action.get("refs")
         if not title or not why or effort not in EFFORTS or not isinstance(action_refs, list):
@@ -299,7 +336,10 @@ def parse_answer(text, refs):
         if not action_refs or any(ref not in refs for ref in action_refs):
             logger.info("Dropped an AI action with unknown refs: %s", action_refs)
             continue
-        actions.append({"title": title, "why": why, "effort": effort, "refs": action_refs})
+        entry = {"title": title, "why": why, "effort": effort, "refs": action_refs}
+        if how:
+            entry["how"] = how
+        actions.append(entry)
         if len(actions) == MAX_ACTIONS:
             break
     return {"summary": summary, "actions": actions}

@@ -298,8 +298,9 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 # Asked in this order when the one before is out of quota (429), unknown or
 # failing: comma-separated model ids, e.g. "gemini-4-neon,gemini-4-argon".
 GEMINI_FALLBACK_MODELS = os.getenv("GEMINI_FALLBACK_MODELS", "")
-# Gemini 3 counts its thinking in this budget too: 800 cut longer answers short.
-GEMINI_MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "2048"))
+# Gemini 3 counts its thinking in this budget too: 800 cut longer answers
+# short. The detailed summary (three paragraphs, up to five actions) needs more.
+GEMINI_MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "3072"))
 # Gemini 3 models: "low" keeps thinking short. Empty for models without
 # thinking levels (Gemini 2.5).
 GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "low")
