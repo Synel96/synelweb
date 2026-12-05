@@ -274,6 +274,10 @@ REST_FRAMEWORK = {
         "site_checks": os.getenv("SITE_CHECK_THROTTLE_RATE", "20/hour"),
         "site_checks_daily": os.getenv("SITE_CHECK_DAILY_RATE", "40/day"),
         "site_checks_global": os.getenv("SITE_CHECK_GLOBAL_RATE", "500/day"),
+        # The AI summary of a check (Gemini): per visitor, and a daily
+        # ceiling for everyone together.
+        "site_check_explain": os.getenv("SITE_CHECK_EXPLAIN_RATE", "6/min"),
+        "site_check_explain_global": os.getenv("SITE_CHECK_EXPLAIN_GLOBAL_RATE", "200/day"),
         # CRM sign-in attempts per IP.
         "crm_login": os.getenv("CRM_LOGIN_THROTTLE_RATE", "10/hour"),
     },
@@ -286,3 +290,12 @@ REST_FRAMEWORK = {
 # but without it Google serves requests from a small shared quota.
 PAGESPEED_API_KEY = os.getenv("PAGESPEED_API_KEY", "")
 PAGESPEED_TIMEOUT = int(os.getenv("PAGESPEED_TIMEOUT", "75"))
+
+# Google Gemini writes the plain-language summary of a website check. Without
+# a key (fly secrets set GEMINI_API_KEY=...) the summary is simply left out.
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "800"))
+# Gemini 3 models: "low" keeps thinking short. Empty for models without
+# thinking levels (Gemini 2.5).
+GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "low")
