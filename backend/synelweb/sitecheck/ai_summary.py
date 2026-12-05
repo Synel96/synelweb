@@ -22,10 +22,16 @@ logger = logging.getLogger(__name__)
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 # Per attempt. A normal answer takes ~10 s; one that hasn't come in 25 s
-# usually never does, so a second attempt is the better bet. Two attempts
-# stay within the 60 s the site waits (gunicorn allows 120 s).
+# usually never does, so another attempt is the better bet.
 TIMEOUT_SECONDS = 25
+# All attempts together, over every model: within the 60 s the site waits
+# (gunicorn allows 120 s).
+BUDGET_SECONDS = 50
+# Attempts per model when it doesn't answer at all.
 ATTEMPTS = 2
+# Answers after which the next model is tried: out of quota (429), the
+# model unknown or not allowed for the key (404, 403), Google failing (5xx).
+NEXT_MODEL_STATUSES = {403, 404, 429, 500, 502, 503, 504}
 MAX_INPUT_CHARS = 6000
 MAX_ACTIONS = 3
 MAX_OPPORTUNITIES = 5
@@ -227,7 +233,7 @@ def _dump(payload):
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
-def _request_body(input_text, lang):
+def _request_body(input_text, lang, thinking=True):
     generation_config = {
         "temperature": 0.2,
         "maxOutputTokens": settings.GEMINI_MAX_OUTPUT_TOKENS,
@@ -235,7 +241,7 @@ def _request_body(input_text, lang):
         "responseSchema": RESPONSE_SCHEMA,
     }
     thinking_level = getattr(settings, "GEMINI_THINKING_LEVEL", "")
-    if thinking_level:
+    if thinking and thinking_level:
         # A summary needs little reasoning; thinking would eat the output
         # budget and add seconds.
         generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
@@ -286,6 +292,62 @@ def parse_answer(text, refs):
     return {"summary": summary, "actions": actions}
 
 
+def models():
+    """The model to ask first, then the ones to fall back on, in order."""
+    fallbacks = [m.strip() for m in getattr(settings, "GEMINI_FALLBACK_MODELS", "").split(",")]
+    return list(dict.fromkeys(m for m in [settings.GEMINI_MODEL, *fallbacks] if m))
+
+
+def _ask(key, input_text, lang):
+    """The first usable answer, trying each model in turn; GeminiError if none.
+
+    A model out of quota (or unknown, or failing) hands over to the next one;
+    a model that doesn't answer at all is asked once more first. Everything
+    stays within BUDGET_SECONDS.
+    """
+    started = time.monotonic()
+    problems = []
+    for model in models():
+        thinking = True
+        attempt = 0
+        while attempt < ATTEMPTS:
+            remaining = BUDGET_SECONDS - (time.monotonic() - started)
+            if remaining < 3:
+                raise GeminiError(f"out of time after {time.monotonic() - started:.1f}s: {'; '.join(problems)}")
+            attempt += 1
+            try:
+                response = requests.post(
+                    ENDPOINT.format(model=model),
+                    headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                    json=_request_body(input_text, lang, thinking),
+                    timeout=min(TIMEOUT_SECONDS, remaining),
+                )
+            except requests.Timeout:
+                logger.warning("Gemini %s attempt %s didn't answer in time", model, attempt)
+                problems.append(f"{model}: timeout")
+                continue
+            except requests.RequestException as error:
+                raise GeminiError(f"request failed: {error.__class__.__name__}") from error
+
+            logger.info(
+                "Gemini %s answered %s in %.1fs", model, response.status_code, time.monotonic() - started
+            )
+            if response.ok:
+                return response, model
+            detail = str(response.text)[:300]
+            if response.status_code == 400 and thinking and "thinking" in detail.lower():
+                # A model without thinking levels: ask it again without them.
+                thinking = False
+                attempt -= 1
+                continue
+            problems.append(f"{model}: {response.status_code}")
+            if response.status_code in NEXT_MODEL_STATUSES:
+                logger.warning("Gemini %s answered %s, trying the next model: %s", model, response.status_code, detail)
+                break
+            raise GeminiError(f"Gemini {model} answered {response.status_code}: {detail}")
+    raise GeminiError(f"no model answered: {'; '.join(problems) or 'none configured'}")
+
+
 def summarise(result, strategy, lang):
     """{"summary", "actions"} for a check result; GeminiError when there is none."""
     key = getattr(settings, "GEMINI_API_KEY", "")
@@ -293,38 +355,8 @@ def summarise(result, strategy, lang):
         raise GeminiError("GEMINI_API_KEY is not set")
 
     input_text, refs = build_input(result, strategy)
-    started = time.monotonic()
-    response = None
-    # Gemini sometimes doesn't answer at all while the same request answers
-    # in ~10 s a moment later: give up on a silent attempt and ask once more.
-    for attempt in range(1, ATTEMPTS + 1):
-        try:
-            response = requests.post(
-                ENDPOINT.format(model=settings.GEMINI_MODEL),
-                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                json=_request_body(input_text, lang),
-                timeout=TIMEOUT_SECONDS,
-            )
-            break
-        except requests.Timeout as error:
-            logger.warning("Gemini attempt %s timed out after %ss", attempt, TIMEOUT_SECONDS)
-            if attempt == ATTEMPTS:
-                elapsed = time.monotonic() - started
-                raise GeminiError(f"request failed after {elapsed:.1f}s: {error.__class__.__name__}") from error
-        except requests.RequestException as error:
-            elapsed = time.monotonic() - started
-            raise GeminiError(f"request failed after {elapsed:.1f}s: {error.__class__.__name__}") from error
-    logger.info(
-        "Gemini answered %s in %.1fs (model %s)",
-        response.status_code,
-        time.monotonic() - started,
-        settings.GEMINI_MODEL,
-    )
-
-    if response.status_code == 429:
-        raise GeminiError("quota exceeded (429)")
-    if not response.ok:
-        raise GeminiError(f"Gemini answered {response.status_code}: {str(response.text)[:300]}")
+    response, model = _ask(key, input_text, lang)
+    logger.info("AI summary written by %s", model)
 
     try:
         candidate = response.json()["candidates"][0]

@@ -185,6 +185,39 @@ class GeminiClientTests(SimpleTestCase):
             summarise(RESULT, "mobile", "hu")
         self.assertEqual(post.call_count, 2)
 
+    @override_settings(GEMINI_FALLBACK_MODELS="gemini-tartalek, gemini-harmadik")
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_falls_back_to_the_next_model_when_one_is_out_of_quota(self, post):
+        post.side_effect = [gemini_response({}, status_code=429), gemini_response(GOOD_ANSWER)]
+
+        parsed = summarise(RESULT, "mobile", "hu")
+
+        self.assertEqual(len(parsed["actions"]), 3)
+        urls = [call.args[0] for call in post.call_args_list]
+        self.assertIn("/models/gemini-teszt:", urls[0])
+        self.assertIn("/models/gemini-tartalek:", urls[1])
+
+    @override_settings(GEMINI_FALLBACK_MODELS="gemini-tartalek")
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_gives_up_when_every_model_is_out_of_quota(self, post):
+        post.return_value = gemini_response({}, status_code=429)
+
+        with self.assertRaises(GeminiError):
+            summarise(RESULT, "mobile", "hu")
+        self.assertEqual(post.call_count, 2)
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_asks_again_without_thinking_when_the_model_has_none(self, post):
+        refused = gemini_response({}, status_code=400)
+        refused.text = "Thinking level is not supported for this model."
+        post.side_effect = [refused, gemini_response(GOOD_ANSWER)]
+
+        summarise(RESULT, "mobile", "hu")
+
+        first, second = (call.kwargs["json"]["generationConfig"] for call in post.call_args_list)
+        self.assertIn("thinkingConfig", first)
+        self.assertNotIn("thinkingConfig", second)
+
     @override_settings(GEMINI_API_KEY="")
     @mock.patch("sitecheck.ai_summary.requests.post")
     def test_without_a_key_nothing_is_sent(self, post):
