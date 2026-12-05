@@ -104,6 +104,7 @@ class ChatTests(SimpleTestCase):
         self.assertIn("FACTS", instruction)
         self.assertIn("-tól", instruction)
         self.assertIn("describe in a few sentences what they would need", instruction)
+        self.assertIn("already have a website", instruction)
         self.assertIn("recommend the fitting service from the price list by its name", instruction)
         self.assertEqual([c["role"] for c in body["contents"]], ["user", "model", "user"])
         self.assertEqual(body["generationConfig"]["thinkingConfig"], {"thinkingLevel": "low"})
