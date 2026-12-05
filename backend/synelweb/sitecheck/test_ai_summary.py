@@ -144,7 +144,7 @@ class GeminiClientTests(SimpleTestCase):
         args, kwargs = post.call_args
         self.assertIn("/models/gemini-teszt:generateContent", args[0])
         self.assertEqual(kwargs["headers"]["x-goog-api-key"], "teszt-kulcs")
-        self.assertEqual(kwargs["timeout"], 45)
+        self.assertEqual(kwargs["timeout"], 25)
         body = kwargs["json"]
         config = body["generationConfig"]
         self.assertEqual((config["temperature"], config["responseMimeType"]), (0.2, "application/json"))
@@ -167,6 +167,23 @@ class GeminiClientTests(SimpleTestCase):
                 post.return_value = outcome
             with self.subTest(name), self.assertRaises(GeminiError):
                 summarise(RESULT, "mobile", "hu")
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_a_silent_attempt_is_tried_once_more(self, post):
+        post.side_effect = [requests.Timeout(), gemini_response(GOOD_ANSWER)]
+
+        parsed = summarise(RESULT, "mobile", "hu")
+
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(len(parsed["actions"]), 3)
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_gives_up_after_two_silent_attempts(self, post):
+        post.side_effect = requests.Timeout()
+
+        with self.assertRaises(GeminiError):
+            summarise(RESULT, "mobile", "hu")
+        self.assertEqual(post.call_count, 2)
 
     @override_settings(GEMINI_API_KEY="")
     @mock.patch("sitecheck.ai_summary.requests.post")
@@ -231,6 +248,23 @@ class ExplainAPITests(APITestCase):
                 response = self.post()
             self.assertEqual(response.status_code, status.HTTP_200_OK)
             self.assertEqual(response.data, {"summary": None})
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_a_silent_attempt_is_tried_once_more(self, post):
+        post.side_effect = [requests.Timeout(), gemini_response(GOOD_ANSWER)]
+
+        parsed = summarise(RESULT, "mobile", "hu")
+
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(len(parsed["actions"]), 3)
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_gives_up_after_two_silent_attempts(self, post):
+        post.side_effect = requests.Timeout()
+
+        with self.assertRaises(GeminiError):
+            summarise(RESULT, "mobile", "hu")
+        self.assertEqual(post.call_count, 2)
 
     @override_settings(GEMINI_API_KEY="")
     @mock.patch("sitecheck.ai_summary.requests.post")
