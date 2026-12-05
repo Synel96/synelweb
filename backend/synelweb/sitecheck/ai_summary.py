@@ -67,7 +67,8 @@ Input: JSON with the measured results of one check. Every item has a "ref" \
 (worth fixing) or info (a note). Items that passed are left out.
 
 Write in {language}. Plain everyday words: avoid jargon, or explain a \
-technical term in a few words the first time you use it.
+technical term in a few words the first time you use it. In Hungarian \
+address the reader informally (tegezés); in German use "Sie".
 
 "summary": 3-5 sentences. How good the site is overall and what the biggest \
 problem is. If everything important is fine, say so plainly instead of \
