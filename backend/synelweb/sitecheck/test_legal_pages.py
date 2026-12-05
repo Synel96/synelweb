@@ -2,7 +2,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase
 
-from .legal_pages import apply_legal_page_findings, check_legal_pages, inspect_legal_page
+from .legal_pages import apply_legal_page_findings, check_legal_pages, inspect_legal_page, text_blocks
 from .privacy_audit import legal_link_targets, privacy_audit
 from .safe_fetch import FetchError
 
@@ -33,47 +33,53 @@ def fetch_returning(pages):
 
 
 class InspectLegalPageTests(SimpleTestCase):
-    home_length = len("Főoldal Szolgáltatások Kapcsolat Fodrászat Sopronban Időpontfoglalás egyszerűen. © Minta Szalon")
+    home_blocks = set(text_blocks(HOME))
 
     def test_a_complete_imprint_passes(self):
-        self.assertEqual(inspect_legal_page("imprint", IMPRINT_OK, self.home_length), {"checked": True})
+        self.assertEqual(inspect_legal_page("imprint", IMPRINT_OK, self.home_blocks), {"checked": True})
 
     def test_an_imprint_without_tax_number_and_hosting_is_incomplete(self):
         page = LAYOUT.format(
             "<main><h1>Impresszum</h1><p>Kovács Anna egyéni vállalkozó, 9400 Sopron, Fő tér 1. "
             "Kapcsolat: info@szalon.hu, telefon: +36 30 123 4567. Nyitvatartás hétfőtől péntekig.</p></main>"
         )
-        found = inspect_legal_page("imprint", page, self.home_length)
+        found = inspect_legal_page("imprint", page, self.home_blocks)
         self.assertEqual(found["missing"], ["taxNumber", "hosting"])
 
     def test_a_privacy_notice_without_the_naih_is_flagged(self):
-        found = inspect_legal_page("privacyPolicy", privacy_page(), self.home_length)
+        found = inspect_legal_page("privacyPolicy", privacy_page(), self.home_blocks)
         self.assertTrue(found["noAuthority"])
         self.assertEqual(found["authority"], "naih")
 
     def test_a_privacy_notice_naming_the_naih_passes(self):
         page = privacy_page("Panaszával a Nemzeti Adatvédelmi és Információszabadság Hatósághoz (NAIH) fordulhat.")
-        self.assertEqual(inspect_legal_page("privacyPolicy", page, self.home_length), {"checked": True})
+        self.assertEqual(inspect_legal_page("privacyPolicy", page, self.home_blocks), {"checked": True})
 
     def test_a_german_notice_needs_a_supervisory_authority_not_the_naih(self):
         page = "<html lang='de'><body>" + ("Wir verarbeiten Ihre Daten gemäß DSGVO. " * 30) + "Beschwerde bei der Datenschutzbehörde.</body></html>"
-        self.assertEqual(inspect_legal_page("privacyPolicy", page, 0), {"checked": True})
+        self.assertEqual(inspect_legal_page("privacyPolicy", page, set()), {"checked": True})
 
     def test_a_draft_left_in_by_a_generator_is_caught(self):
         page = privacy_page("Tervezet – élesítés előtt jogi tanácsadóval átnézni. NAIH")
-        self.assertEqual(inspect_legal_page("privacyPolicy", page, self.home_length)["placeholder"], "jogi tanácsadóval")
+        self.assertEqual(inspect_legal_page("privacyPolicy", page, self.home_blocks)["placeholder"], "jogi tanácsadóval")
 
     def test_a_page_with_only_the_menu_and_footer_is_empty(self):
         page = LAYOUT.format("<main><h1>Adatkezelési tájékoztató</h1></main>")
-        self.assertTrue(inspect_legal_page("privacyPolicy", page, self.home_length)["empty"])
+        self.assertTrue(inspect_legal_page("privacyPolicy", page, self.home_blocks)["empty"])
+
+    def test_a_real_imprint_is_not_empty_beside_a_long_home_page(self):
+        # The home page has far more text than the imprint; the imprint's
+        # text is still its own.
+        home = LAYOUT.format("<main>" + "<p>Weboldalt készítek kisvállalkozásoknak, gyorsan és szépen.</p>" * 60 + "</main>")
+        self.assertEqual(inspect_legal_page("imprint", IMPRINT_OK, set(text_blocks(home))), {"checked": True})
 
     def test_a_soft_404_is_broken(self):
         page = "<html><head><title>404 – Az oldal nem található</title></head><body>Hoppá!</body></html>"
-        self.assertEqual(inspect_legal_page("privacyPolicy", page, 0), {"broken": True})
+        self.assertEqual(inspect_legal_page("privacyPolicy", page, set()), {"broken": True})
 
     def test_a_page_drawn_in_the_browser_is_not_judged_by_its_text(self):
         page = "<html><body><div id='root'></div><script src='/app.js'></script></body></html>"
-        self.assertEqual(inspect_legal_page("imprint", page, 0), {"checked": False})
+        self.assertEqual(inspect_legal_page("imprint", page, set()), {"checked": False})
 
 
 class CheckLegalPagesTests(SimpleTestCase):
