@@ -295,7 +295,8 @@ PAGESPEED_TIMEOUT = int(os.getenv("PAGESPEED_TIMEOUT", "75"))
 # a key (fly secrets set GEMINI_API_KEY=...) the summary is simply left out.
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-GEMINI_MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "800"))
+# Gemini 3 counts its thinking in this budget too: 800 cut longer answers short.
+GEMINI_MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "2048"))
 # Gemini 3 models: "low" keeps thinking short. Empty for models without
 # thinking levels (Gemini 2.5).
 GEMINI_THINKING_LEVEL = os.getenv("GEMINI_THINKING_LEVEL", "low")
