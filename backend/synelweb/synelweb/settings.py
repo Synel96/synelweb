@@ -279,6 +279,10 @@ REST_FRAMEWORK = {
         "site_check_explain": os.getenv("SITE_CHECK_EXPLAIN_RATE", "6/min"),
         "site_check_explain_global": os.getenv("SITE_CHECK_EXPLAIN_GLOBAL_RATE", "200/day"),
         # CRM sign-in attempts per IP.
+        # Syna, the site's AI assistant: every question is a Gemini call.
+        "assistant_burst": os.getenv("ASSISTANT_BURST_RATE", "8/min"),
+        "assistant_daily": os.getenv("ASSISTANT_DAILY_RATE", "40/day"),
+        "assistant_global": os.getenv("ASSISTANT_GLOBAL_RATE", "400/day"),
         "crm_login": os.getenv("CRM_LOGIN_THROTTLE_RATE", "10/hour"),
     },
     # Behind Fly's proxy: take the client IP it appends to X-Forwarded-For,

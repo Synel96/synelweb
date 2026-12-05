@@ -397,7 +397,15 @@ def _candidates(key):
 
 
 def _ask(key, input_text, lang):
+    """The first usable summary answer: ask() with the summary's request."""
+    return ask(key, lambda thinking: _request_body(input_text, lang, thinking))
+
+
+def ask(key, build_body):
     """The first usable answer, trying each model in turn; GeminiError if none.
+
+    build_body(thinking) is the request to send; thinking=False when a model
+    turned out to have no thinking levels. Shared with the site's chatbot.
 
     A model out of quota (or unknown, or failing) hands over to the next one;
     a model that doesn't answer at all is asked once more first. Everything
@@ -417,7 +425,7 @@ def _ask(key, input_text, lang):
                 response = requests.post(
                     ENDPOINT.format(model=model),
                     headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                    json=_request_body(input_text, lang, thinking),
+                    json=build_body(thinking),
                     timeout=min(TIMEOUT_SECONDS, remaining),
                 )
             except requests.Timeout:
