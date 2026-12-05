@@ -144,7 +144,7 @@ class GeminiClientTests(SimpleTestCase):
         args, kwargs = post.call_args
         self.assertIn("/models/gemini-teszt:generateContent", args[0])
         self.assertEqual(kwargs["headers"]["x-goog-api-key"], "teszt-kulcs")
-        self.assertEqual(kwargs["timeout"], 20)
+        self.assertEqual(kwargs["timeout"], 45)
         body = kwargs["json"]
         config = body["generationConfig"]
         self.assertEqual((config["temperature"], config["responseMimeType"]), (0.2, "application/json"))
