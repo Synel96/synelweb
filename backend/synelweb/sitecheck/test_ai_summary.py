@@ -132,8 +132,25 @@ class ParseAnswerTests(SimpleTestCase):
                 parse_answer(text, self.REFS)
 
 
+def models_list(*names):
+    """Google's model list answer, for discovery."""
+    body = {
+        "models": [
+            {"name": f"models/{name}", "supportedGenerationMethods": ["generateContent"]} for name in names
+        ]
+    }
+    return mock.Mock(ok=True, status_code=200, json=lambda: body)
+
+
 @override_settings(GEMINI_API_KEY="teszt-kulcs", GEMINI_MODEL="gemini-teszt")
 class GeminiClientTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        # No discovered models unless a test says otherwise; never the network.
+        patcher = mock.patch("sitecheck.ai_summary.requests.get", return_value=models_list())
+        self.models_get = patcher.start()
+        self.addCleanup(patcher.stop)
+
     @mock.patch("sitecheck.ai_summary.requests.post")
     def test_sends_the_key_schema_and_language(self, post):
         post.return_value = gemini_response(GOOD_ANSWER)
@@ -207,6 +224,32 @@ class GeminiClientTests(SimpleTestCase):
         self.assertEqual(post.call_count, 2)
 
     @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_finds_a_text_model_by_itself_when_the_configured_one_is_out_of_quota(self, post):
+        self.models_get.return_value = models_list(
+            "gemini-teszt", "gemini-4-argon", "gemini-3.8-flash-tts", "gemini-nano-banana-2.1", "gemini-4-neon-flash"
+        )
+        post.side_effect = [gemini_response({}, status_code=429), gemini_response(GOOD_ANSWER)]
+
+        summarise(RESULT, "mobile", "hu")
+
+        urls = [call.args[0] for call in post.call_args_list]
+        # Flash first; speech and picture models are never asked.
+        self.assertIn("/models/gemini-4-neon-flash:", urls[1])
+        # The list is looked up once, then kept.
+        post.side_effect = [gemini_response({}, status_code=429), gemini_response(GOOD_ANSWER)]
+        summarise(RESULT, "mobile", "hu")
+        self.assertEqual(self.models_get.call_count, 1)
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_tries_at_most_three_discovered_models(self, post):
+        self.models_get.return_value = models_list("gemini-a", "gemini-b", "gemini-c", "gemini-d", "gemini-e")
+        post.return_value = gemini_response({}, status_code=429)
+
+        with self.assertRaises(GeminiError):
+            summarise(RESULT, "mobile", "hu")
+        self.assertEqual(post.call_count, 4)
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
     def test_asks_again_without_thinking_when_the_model_has_none(self, post):
         refused = gemini_response({}, status_code=400)
         refused.text = "Thinking level is not supported for this model."
@@ -230,6 +273,9 @@ class GeminiClientTests(SimpleTestCase):
 class ExplainAPITests(APITestCase):
     def setUp(self):
         cache.clear()
+        patcher = mock.patch("sitecheck.ai_summary.requests.get", return_value=models_list())
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.cache_result()
 
     def cache_result(self, url=SITE, strategy="mobile", lang="hu"):

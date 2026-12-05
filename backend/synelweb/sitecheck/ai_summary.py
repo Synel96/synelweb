@@ -17,10 +17,23 @@ import time
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+MODELS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
+# The models the key may use, looked up once in a while (they rarely change).
+MODELS_CACHE_KEY = "gemini-text-models"
+MODELS_CACHE_SECONDS = 6 * 60 * 60
+# At most this many discovered models are tried after the configured ones.
+MAX_DISCOVERED = 3
+# Model names that aren't for writing text: speech, pictures, video, agents...
+NOT_TEXT_MODELS = (
+    "tts", "audio", "image", "banana", "imagen", "veo", "video", "embedding", "embed",
+    "live", "native", "genie", "decision", "robotics", "computer-use", "aqa", "omni",
+    "antigravity", "learnlm",
+)
 # Per attempt. A normal answer takes ~10 s; one that hasn't come in 25 s
 # usually never does, so another attempt is the better bet.
 TIMEOUT_SECONDS = 25
@@ -293,9 +306,54 @@ def parse_answer(text, refs):
 
 
 def models():
-    """The model to ask first, then the ones to fall back on, in order."""
+    """The model to ask first, then the configured ones to fall back on."""
     fallbacks = [m.strip() for m in getattr(settings, "GEMINI_FALLBACK_MODELS", "").split(",")]
     return list(dict.fromkeys(m for m in [settings.GEMINI_MODEL, *fallbacks] if m))
+
+
+def discover_models(key):
+    """Text models the key may use, from Google's model list; [] if unknown.
+
+    So nobody has to look up model ids: when the configured models are out
+    of quota, these are tried. Flash and Lite models first (cheap and fast,
+    with the larger free quotas), then the rest in Google's order.
+    """
+    cached = cache.get(MODELS_CACHE_KEY)
+    if cached is not None:
+        return cached
+    found = []
+    try:
+        response = requests.get(
+            MODELS_ENDPOINT, headers={"x-goog-api-key": key}, params={"pageSize": 200}, timeout=5
+        )
+        entries = response.json().get("models", []) if response.ok else []
+    except (requests.RequestException, ValueError):
+        entries = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name", "")).removeprefix("models/")
+        methods = entry.get("supportedGenerationMethods") or []
+        lowered = name.lower()
+        if (
+            lowered.startswith("gemini")
+            and "generateContent" in methods
+            and not any(word in lowered for word in NOT_TEXT_MODELS)
+        ):
+            found.append(name)
+    found.sort(key=lambda name: 0 if ("flash" in name or "lite" in name) else 1)
+    # A failed lookup is retried sooner than a good one.
+    cache.set(MODELS_CACHE_KEY, found, MODELS_CACHE_SECONDS if found else 10 * 60)
+    logger.info("Gemini models for the key: %s", found)
+    return found
+
+
+def _candidates(key):
+    """Models in the order to try: configured first, then discovered ones."""
+    configured = models()
+    yield from configured
+    extra = [m for m in discover_models(key) if m not in configured]
+    yield from extra[:MAX_DISCOVERED]
 
 
 def _ask(key, input_text, lang):
@@ -307,7 +365,7 @@ def _ask(key, input_text, lang):
     """
     started = time.monotonic()
     problems = []
-    for model in models():
+    for model in _candidates(key):
         thinking = True
         attempt = 0
         while attempt < ATTEMPTS:
