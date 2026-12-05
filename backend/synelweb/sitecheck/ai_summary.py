@@ -13,6 +13,7 @@ timeout, malformed answer) raises GeminiError; the caller shows no summary.
 
 import json
 import logging
+import time
 
 import requests
 from django.conf import settings
@@ -20,7 +21,9 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-TIMEOUT_SECONDS = 20
+# Gemini 3 with thinking can take well over 20 s for this answer; gunicorn
+# allows 120 s per request, the site waits 60 s.
+TIMEOUT_SECONDS = 45
 MAX_INPUT_CHARS = 6000
 MAX_ACTIONS = 3
 MAX_OPPORTUNITIES = 5
@@ -288,6 +291,7 @@ def summarise(result, strategy, lang):
         raise GeminiError("GEMINI_API_KEY is not set")
 
     input_text, refs = build_input(result, strategy)
+    started = time.monotonic()
     try:
         response = requests.post(
             ENDPOINT.format(model=settings.GEMINI_MODEL),
@@ -296,12 +300,19 @@ def summarise(result, strategy, lang):
             timeout=TIMEOUT_SECONDS,
         )
     except requests.RequestException as error:
-        raise GeminiError(f"request failed: {error.__class__.__name__}") from error
+        elapsed = time.monotonic() - started
+        raise GeminiError(f"request failed after {elapsed:.1f}s: {error.__class__.__name__}") from error
+    logger.info(
+        "Gemini answered %s in %.1fs (model %s)",
+        response.status_code,
+        time.monotonic() - started,
+        settings.GEMINI_MODEL,
+    )
 
     if response.status_code == 429:
         raise GeminiError("quota exceeded (429)")
     if not response.ok:
-        raise GeminiError(f"Gemini answered {response.status_code}")
+        raise GeminiError(f"Gemini answered {response.status_code}: {str(response.text)[:300]}")
 
     try:
         candidate = response.json()["candidates"][0]
