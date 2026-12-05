@@ -21,9 +21,11 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-# Gemini 3 with thinking can take well over 20 s for this answer; gunicorn
-# allows 120 s per request, the site waits 60 s.
-TIMEOUT_SECONDS = 45
+# Per attempt. A normal answer takes ~10 s; one that hasn't come in 25 s
+# usually never does, so a second attempt is the better bet. Two attempts
+# stay within the 60 s the site waits (gunicorn allows 120 s).
+TIMEOUT_SECONDS = 25
+ATTEMPTS = 2
 MAX_INPUT_CHARS = 6000
 MAX_ACTIONS = 3
 MAX_OPPORTUNITIES = 5
@@ -292,16 +294,26 @@ def summarise(result, strategy, lang):
 
     input_text, refs = build_input(result, strategy)
     started = time.monotonic()
-    try:
-        response = requests.post(
-            ENDPOINT.format(model=settings.GEMINI_MODEL),
-            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-            json=_request_body(input_text, lang),
-            timeout=TIMEOUT_SECONDS,
-        )
-    except requests.RequestException as error:
-        elapsed = time.monotonic() - started
-        raise GeminiError(f"request failed after {elapsed:.1f}s: {error.__class__.__name__}") from error
+    response = None
+    # Gemini sometimes doesn't answer at all while the same request answers
+    # in ~10 s a moment later: give up on a silent attempt and ask once more.
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            response = requests.post(
+                ENDPOINT.format(model=settings.GEMINI_MODEL),
+                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                json=_request_body(input_text, lang),
+                timeout=TIMEOUT_SECONDS,
+            )
+            break
+        except requests.Timeout as error:
+            logger.warning("Gemini attempt %s timed out after %ss", attempt, TIMEOUT_SECONDS)
+            if attempt == ATTEMPTS:
+                elapsed = time.monotonic() - started
+                raise GeminiError(f"request failed after {elapsed:.1f}s: {error.__class__.__name__}") from error
+        except requests.RequestException as error:
+            elapsed = time.monotonic() - started
+            raise GeminiError(f"request failed after {elapsed:.1f}s: {error.__class__.__name__}") from error
     logger.info(
         "Gemini answered %s in %.1fs (model %s)",
         response.status_code,

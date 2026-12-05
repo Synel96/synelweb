@@ -29,7 +29,7 @@ CACHE_SECONDS = 30 * 60
 # A failed summary is not retried for a while: a quota error or an outage
 # would otherwise be hit again by every visitor of the same result.
 EXPLAIN_FAILURE_SECONDS = 5 * 60
-# Longer than a Gemini call may take (45 s), so a stuck lock frees itself.
+# Longer than a Gemini call may take (2 × 25 s), so a stuck lock frees itself.
 EXPLAIN_LOCK_SECONDS = 90
 ERROR_STATUS = {
     "unreachable": status.HTTP_422_UNPROCESSABLE_ENTITY,
