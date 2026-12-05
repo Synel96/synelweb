@@ -17,6 +17,7 @@ class AssistantChatAPIView(APIView):
     The body is the whole conversation so far (at most MAX_MESSAGES, ending
     with the visitor's question); nothing is stored. When Syna can't answer
     (feature off, Gemini failing) it says 200 {"reply": null}, never 500.
+    "declined" is true when she turned an off-topic question down.
     A conversation that has grown too long answers 400 {"error": "too_long"}.
     """
 
