@@ -49,8 +49,15 @@ def session_payload(request):
     user = request.user
     payload = {"authenticated": False, "csrfToken": get_token(request)}
     if user.is_authenticated and user.is_active and user.is_staff:
+        from .roles import permissions
+
         payload["authenticated"] = True
-        payload["user"] = {"username": user.get_username(), "name": user.get_full_name()}
+        payload["user"] = {
+            "username": user.get_username(),
+            "name": user.get_full_name(),
+            "email": user.email,
+            "permissions": permissions(user),
+        }
     return payload
 
 
@@ -82,6 +89,20 @@ class SessionView(APIView):
     def get(self, request):
         return Response(session_payload(request))
 
+    def patch(self, request):
+        """The signed-in user changes their own name."""
+        from .users import clean_name
+
+        user = request.user
+        if not (user.is_authenticated and user.is_active and user.is_staff):
+            return Response({"detail": "invalid"}, status=status.HTTP_401_UNAUTHORIZED)
+        name = clean_name(request.data.get("name") if isinstance(request.data, dict) else None)
+        if name is None:
+            return Response({"detail": "Érvénytelen név."}, status=status.HTTP_400_BAD_REQUEST)
+        user.first_name, user.last_name = name, ""
+        user.save(update_fields=["first_name", "last_name"])
+        return Response(session_payload(request))
+
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
 class LoginView(APIView):
@@ -97,6 +118,9 @@ class LoginView(APIView):
         if not isinstance(username, str) or not isinstance(password, str) or not username or not password:
             return Response({"detail": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
         user = authenticate(request, username=username, password=password)
+        if user is None and "@" in username and username != username.lower():
+            # Invited users sign in with their e-mail address (stored lower-case).
+            user = authenticate(request, username=username.lower(), password=password)
         if user is None or not user.is_active or not user.is_staff:
             return Response({"detail": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
         login(request, user)
@@ -128,6 +152,9 @@ class DataView(APIView):
         names |= set(CrmRecord.objects.values_list("collection", flat=True).distinct())
         collections = {}
         errors = []
+        from .roles import can
+
+        names = {name for name in names if can(request.user, name, "read")}
         for name in sorted(names):
             # One broken table (e.g. a missing migration) must not keep the
             # CRM from loading; that collection is left out and reported.
@@ -145,6 +172,8 @@ class SyncView(APIView):
     permission_classes = [IsAdminUser]
 
     def post(self, request):
+        from .roles import can
+
         changes = request.data.get("changes") if isinstance(request.data, dict) else None
         if not isinstance(changes, list) or len(changes) > MAX_CHANGES:
             return Response({"detail": "changes: lista kell"}, status=status.HTTP_400_BAD_REQUEST)
@@ -164,6 +193,10 @@ class SyncView(APIView):
                 and op in ("upsert", "delete")
             ):
                 result["error"] = "Érvénytelen módosítás"
+                results.append(result)
+                continue
+            if not can(request.user, collection, op):
+                result["error"] = f"{record_title(change)}: ehhez nincs jogosultságod"
                 results.append(result)
                 continue
             handler = handler_for(collection)

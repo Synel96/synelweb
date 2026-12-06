@@ -211,6 +211,10 @@ CORS_ALLOW_CREDENTIALS = True
 # New quote requests land in this pipeline stage, with this contact tag.
 CRM_QUOTE_STAGE = os.getenv("CRM_QUOTE_STAGE", "lead")
 CRM_QUOTE_TAG = os.getenv("CRM_QUOTE_TAG", "Weboldal")
+# The CRM's name in its e-mails (e.g. invitations).
+CRM_BRAND_NAME = os.getenv("CRM_BRAND_NAME", "Synelweb CRM")
+# The roles an admin may give besides admin (crm/roles.py), comma-separated.
+CRM_ROLES = [r.strip() for r in os.getenv("CRM_ROLES", "manager,employee,editor").split(",") if r.strip()]
 # Push notifications to the CRM users' devices: the contact the push services
 # may reach about our messages (part of the VAPID signature).
 CRM_PUSH_SUBJECT = os.getenv("CRM_PUSH_SUBJECT", "mailto:info@synelweb.hu")
@@ -288,6 +292,7 @@ REST_FRAMEWORK = {
         "assistant_global": os.getenv("ASSISTANT_GLOBAL_RATE", "400/day"),
         "crm_login": os.getenv("CRM_LOGIN_THROTTLE_RATE", "10/hour"),
         "crm_push_test": os.getenv("CRM_PUSH_TEST_THROTTLE_RATE", "10/hour"),
+        "crm_invite": os.getenv("CRM_INVITE_THROTTLE_RATE", "30/hour"),
     },
     # Behind Fly's proxy: take the client IP it appends to X-Forwarded-For,
     # not the whole (client-controllable) header.

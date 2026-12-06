@@ -82,3 +82,45 @@ class PushKeys(models.Model):
 
     def __str__(self):
         return f"VAPID {self.public_key[:16]}…"
+
+
+class CrmProfile(models.Model):
+    """A CRM user's role (see crm/roles.py); no profile means admin."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="crm_profile")
+    role = models.CharField(max_length=30, default="employee")
+
+    class Meta:
+        verbose_name = "CRM-szerep"
+        verbose_name_plural = "CRM-szerepek"
+
+    def __str__(self):
+        return f"{self.user} – {self.role}"
+
+
+class CrmInvite(models.Model):
+    """An invitation to the CRM, sent by an admin to an e-mail address.
+
+    Only a hash of the link's token is stored; the link works once, until
+    it expires or the admin withdraws it.
+    """
+
+    email = models.EmailField()
+    role = models.CharField(max_length=30)
+    token_hash = models.CharField(max_length=64, unique=True)
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "CRM-meghívó"
+        verbose_name_plural = "CRM-meghívók"
+
+    def __str__(self):
+        return f"{self.email} ({self.role})"

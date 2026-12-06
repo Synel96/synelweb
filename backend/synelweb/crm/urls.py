@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .users import InviteAcceptView, InviteCreateView, InviteDeleteView, UsersView, UserUpdateView
 from .views import (
     DataView,
     DocumentUrlView,
@@ -19,6 +20,11 @@ urlpatterns = [
     path("data/", DataView.as_view(), name="crm-data"),
     path("sync/", SyncView.as_view(), name="crm-sync"),
     path("media/sign/", UploadSignatureView.as_view(), name="crm-media-sign"),
+    path("users/", UsersView.as_view(), name="crm-users"),
+    path("users/invite/", InviteCreateView.as_view(), name="crm-invite-create"),
+    path("users/invites/<int:pk>/", InviteDeleteView.as_view(), name="crm-invite-delete"),
+    path("users/<int:pk>/", UserUpdateView.as_view(), name="crm-user"),
+    path("invite/<str:token>/", InviteAcceptView.as_view(), name="crm-invite"),
     path("push/", PushView.as_view(), name="crm-push"),
     path("push/test/", PushTestView.as_view(), name="crm-push-test"),
     path("media/document-url/", DocumentUrlView.as_view(), name="crm-document-url"),
