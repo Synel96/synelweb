@@ -95,6 +95,14 @@ def staff_subscriptions():
     return PushSubscription.objects.filter(user__is_active=True, user__is_staff=True)
 
 
+def quote_subscriptions():
+    """Devices of the users who see the business area (quote requests are deals)."""
+    from .roles import level
+
+    subs = staff_subscriptions().select_related("user", "user__crm_profile")
+    return [s for s in subs if level(s.user, "business") != "none"]
+
+
 def quote_payload(quote, deal_id):
     service = quote.service_name or quote.service
     return {
@@ -110,11 +118,12 @@ def notify_new_quote(quote, deal_id, *, run_async=True):
 
     def run():
         try:
-            send(quote_payload(quote, deal_id), staff_subscriptions())
+            send(quote_payload(quote, deal_id), subscriptions)
         except Exception:  # noqa: BLE001
             logger.exception("Push notification for quote request %s failed", quote.pk)
 
-    if not staff_subscriptions().exists():
+    subscriptions = quote_subscriptions()
+    if not subscriptions:
         return False
     if run_async:
         threading.Thread(target=run, daemon=True).start()
