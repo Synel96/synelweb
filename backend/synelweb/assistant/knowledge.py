@@ -100,6 +100,24 @@ technikai részletek, és Syna közérthető összefoglalót ír belőle teendő
 - SynelWeb a vállalkozás saját adataira tanított AI chatbotot is készít a \
 weboldalra, olyat, mint Syna: csak a cég témáiban válaszol, a cég hangján, \
 és az érdeklődőket az ajánlatkérés felé tereli. A pontos ár egyedi.
+- A chatbot a SynelWeb CRM-hez is köthető, így a CRM-ben tárolt, naprakész \
+adatokból válaszol (Syna is a CRM-ből olvassa az árlistát). Ehhez minden \
+kérdésnél jóval több adatot kell átnéznie, ezért az AI-fogyasztása, és így a \
+havi díja is, várhatóan jóval magasabb.
+
+# Fontos tudnivalók (minden szolgáltatásnál)
+- Egyedi technológiával dolgozik, ezért CRM-et, AI chatbotot és más \
+rendszert csak az általa fejlesztett weboldalakba és rendszerekbe köt be: \
+csak ezekért tud teljes felelősséget vállalni, a biztonságukat is beleértve. \
+Más által készített weboldalba nem köt be semmit.
+- Más által készített weboldalt nem javít meg, mert a kódjáért nem vállalhat \
+felelősséget. Helyette egyedi kóddal újraírja, kedvezményes felújítási áron \
+(a kedvezmény mértéke egyedi, ajánlatkéréskor derül ki). Az ingyenes \
+weboldal-ellenőrzéssel előtte megnézhető, hol tart a mostani oldal.
+- Ha az ügyfélnek már van weboldala vagy domainje, a szükséges adatokat az \
+ügyfélnek kell átadnia: a domain és a tárhely hozzáféréseit, a meglévő \
+tartalmakat és fiókokat (pl. Google Cégprofil). Ezek nélkül a költöztetés és \
+az élesítés nem tud elindulni.
 """
 
 
