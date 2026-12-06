@@ -40,6 +40,14 @@ class GenericHandler:
     def load(self):
         return [r.data for r in CrmRecord.objects.filter(collection=self.collection).order_by("id")]
 
+    def current(self, record_id):
+        """The stored record (for the log), or None."""
+        return (
+            CrmRecord.objects.filter(collection=self.collection, record_id=record_id)
+            .values_list("data", flat=True)
+            .first()
+        )
+
     def upsert(self, record_id, record):
         CrmRecord.objects.update_or_create(
             collection=self.collection, record_id=record_id, defaults={"data": record}
@@ -83,20 +91,28 @@ class MappedHandler:
                 link = CrmLink.objects.create(
                     collection=self.collection, record_id=f"{self.prefix}{obj.pk}", object_id=obj.pk
                 )
-            record = {
-                "id": link.record_id,
-                "createdAt": iso(getattr(obj, "created_at", None)) or "1970-01-01T00:00:00Z",
-                "updatedAt": iso(getattr(obj, "updated_at", None) or getattr(obj, "created_at", None))
-                or "1970-01-01T00:00:00Z",
-                "custom": {},
-                "featured": False,
-                "seoTitle": "",
-                "seoDescription": "",
-                **{k: v for k, v in (link.extra or {}).items() if k in self.extra_keys},
-            }
-            record.update(self.to_record(obj, link.extra or {}))
-            records.append(record)
+            records.append(self._record(obj, link))
         return records
+
+    def _record(self, obj, link):
+        record = {
+            "id": link.record_id,
+            "createdAt": iso(getattr(obj, "created_at", None)) or "1970-01-01T00:00:00Z",
+            "updatedAt": iso(getattr(obj, "updated_at", None) or getattr(obj, "created_at", None))
+            or "1970-01-01T00:00:00Z",
+            "custom": {},
+            "featured": False,
+            "seoTitle": "",
+            "seoDescription": "",
+            **{k: v for k, v in (link.extra or {}).items() if k in self.extra_keys},
+        }
+        record.update(self.to_record(obj, link.extra or {}))
+        return record
+
+    def current(self, record_id):
+        """The record as the CRM would load it (for the log), or None."""
+        link, obj = self._find(record_id)
+        return self._record(obj, link) if obj is not None and link is not None else None
 
     def _find(self, record_id):
         link = CrmLink.objects.filter(collection=self.collection, record_id=record_id).first()

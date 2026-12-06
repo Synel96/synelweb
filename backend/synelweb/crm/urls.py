@@ -1,5 +1,7 @@
 from django.urls import path
 
+from .audit import LogView
+from .team import TeamView
 from .users import InviteAcceptView, InviteCreateView, InviteDeleteView, UsersView, UserUpdateView
 from .views import (
     DataView,
@@ -25,6 +27,8 @@ urlpatterns = [
     path("users/invites/<int:pk>/", InviteDeleteView.as_view(), name="crm-invite-delete"),
     path("users/<int:pk>/", UserUpdateView.as_view(), name="crm-user"),
     path("invite/<str:token>/", InviteAcceptView.as_view(), name="crm-invite"),
+    path("team/", TeamView.as_view(), name="crm-team"),
+    path("log/", LogView.as_view(), name="crm-log"),
     path("push/", PushView.as_view(), name="crm-push"),
     path("push/test/", PushTestView.as_view(), name="crm-push-test"),
     path("media/document-url/", DocumentUrlView.as_view(), name="crm-document-url"),

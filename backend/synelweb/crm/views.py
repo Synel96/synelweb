@@ -50,12 +50,15 @@ def session_payload(request):
     payload = {"authenticated": False, "csrfToken": get_token(request)}
     if user.is_authenticated and user.is_active and user.is_staff:
         from .roles import permissions
+        from .team import avatar_of
 
         payload["authenticated"] = True
         payload["user"] = {
+            "id": user.pk,
             "username": user.get_username(),
             "name": user.get_full_name(),
             "email": user.email,
+            "avatar": avatar_of(user),
             "permissions": permissions(user),
         }
     return payload
@@ -87,20 +90,36 @@ class SessionView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        from .team import touch
+
+        touch(request.user)
         return Response(session_payload(request))
 
     def patch(self, request):
-        """The signed-in user changes their own name."""
+        """The signed-in user changes their own name and/or profile picture."""
+        from .roles import profile_for
+        from .team import clean_avatar
         from .users import clean_name
 
         user = request.user
         if not (user.is_authenticated and user.is_active and user.is_staff):
             return Response({"detail": "invalid"}, status=status.HTTP_401_UNAUTHORIZED)
-        name = clean_name(request.data.get("name") if isinstance(request.data, dict) else None)
+        data = request.data if isinstance(request.data, dict) else {}
+        if "name" not in data and "avatar" not in data:
+            return Response({"detail": "Nincs mit menteni."}, status=status.HTTP_400_BAD_REQUEST)
+        name = clean_name(data["name"]) if "name" in data else user.get_full_name()
         if name is None:
             return Response({"detail": "Érvénytelen név."}, status=status.HTTP_400_BAD_REQUEST)
-        user.first_name, user.last_name = name, ""
-        user.save(update_fields=["first_name", "last_name"])
+        avatar = clean_avatar(data["avatar"]) if "avatar" in data else None
+        if "avatar" in data and avatar is None:
+            return Response({"detail": "Érvénytelen profilkép."}, status=status.HTTP_400_BAD_REQUEST)
+        if "name" in data:
+            user.first_name, user.last_name = name, ""
+            user.save(update_fields=["first_name", "last_name"])
+        if avatar is not None:
+            profile = profile_for(user)
+            profile.avatar = avatar
+            profile.save(update_fields=["avatar"])
         return Response(session_payload(request))
 
 
@@ -124,6 +143,11 @@ class LoginView(APIView):
         if user is None or not user.is_active or not user.is_staff:
             return Response({"detail": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
         login(request, user)
+        from .audit import record_login
+        from .team import touch
+
+        record_login(user)
+        touch(user)
         return Response(session_payload(request))
 
 
@@ -133,6 +157,10 @@ class LogoutView(APIView):
 
     def post(self, request):
         enforce_csrf(request)
+        if request.user.is_authenticated:
+            from .team import sign_out
+
+            sign_out(request.user)
         logout(request)
         return Response(session_payload(request))
 
@@ -172,6 +200,7 @@ class SyncView(APIView):
     permission_classes = [IsAdminUser]
 
     def post(self, request):
+        from .audit import record_change
         from .roles import can
 
         changes = request.data.get("changes") if isinstance(request.data, dict) else None
@@ -202,6 +231,8 @@ class SyncView(APIView):
             handler = handler_for(collection)
             try:
                 with transaction.atomic():
+                    before = handler.current(record_id)
+                    record = None
                     if op == "delete":
                         handler.delete(record_id)
                     else:
@@ -210,6 +241,7 @@ class SyncView(APIView):
                             raise RecordError("Érvénytelen rekord")
                         handler.upsert(record_id, record)
                 result["ok"] = True
+                record_change(request.user, collection, record_id, op, before, record)
                 deploy = deploy or getattr(handler, "needs_deploy", False)
             except RecordError as exc:
                 result["error"] = f"{record_title(change)}: {exc}"

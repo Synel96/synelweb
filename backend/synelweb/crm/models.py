@@ -89,6 +89,9 @@ class CrmProfile(models.Model):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="crm_profile")
     role = models.CharField(max_length=30, default="employee")
+    avatar = models.URLField(max_length=500, blank=True, default="")
+    # Updated while the CRM is open (see crm/team.py): who is online now.
+    last_seen = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "CRM-szerep"
@@ -124,3 +127,34 @@ class CrmInvite(models.Model):
 
     def __str__(self):
         return f"{self.email} ({self.role})"
+
+
+class AuditEntry(models.Model):
+    """One line of the CRM's log: who created, changed, deleted or commented on what.
+
+    The record's title is kept as it was, so the line still reads well after
+    the record is renamed or deleted. Several edits of the same record by
+    the same person in a short while are merged into one line.
+    """
+
+    CREATE, UPDATE, DELETE, COMMENT, LOGIN = "create", "update", "delete", "comment", "login"
+
+    at = models.DateTimeField(db_index=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    user_name = models.CharField(max_length=150, blank=True)
+    action = models.CharField(max_length=20)
+    collection = models.CharField(max_length=100, blank=True, db_index=True)
+    record_id = models.CharField(max_length=100, blank=True)
+    title = models.CharField(max_length=200, blank=True)
+    fields = models.JSONField(default=list, blank=True)
+    detail = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+        verbose_name = "CRM-napló"
+        verbose_name_plural = "CRM-napló"
+
+    def __str__(self):
+        return f"{self.at:%Y-%m-%d %H:%M} {self.user_name} {self.action} {self.collection}/{self.record_id}"

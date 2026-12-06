@@ -215,6 +215,8 @@ CRM_QUOTE_TAG = os.getenv("CRM_QUOTE_TAG", "Weboldal")
 CRM_BRAND_NAME = os.getenv("CRM_BRAND_NAME", "Synelweb CRM")
 # The roles an admin may give besides admin (crm/roles.py), comma-separated.
 CRM_ROLES = [r.strip() for r in os.getenv("CRM_ROLES", "manager,employee,editor").split(",") if r.strip()]
+# How long the CRM log keeps its entries.
+CRM_LOG_DAYS = int(os.getenv("CRM_LOG_DAYS", "365"))
 # Push notifications to the CRM users' devices: the contact the push services
 # may reach about our messages (part of the VAPID signature).
 CRM_PUSH_SUBJECT = os.getenv("CRM_PUSH_SUBJECT", "mailto:info@synelweb.hu")
