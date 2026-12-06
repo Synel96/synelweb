@@ -14,3 +14,4 @@ django-nested-admin
 django-jazzmin
 requests
 APScheduler
+pywebpush

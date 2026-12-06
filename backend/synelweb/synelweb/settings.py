@@ -211,6 +211,9 @@ CORS_ALLOW_CREDENTIALS = True
 # New quote requests land in this pipeline stage, with this contact tag.
 CRM_QUOTE_STAGE = os.getenv("CRM_QUOTE_STAGE", "lead")
 CRM_QUOTE_TAG = os.getenv("CRM_QUOTE_TAG", "Weboldal")
+# Push notifications to the CRM users' devices: the contact the push services
+# may reach about our messages (part of the VAPID signature).
+CRM_PUSH_SUBJECT = os.getenv("CRM_PUSH_SUBJECT", "mailto:info@synelweb.hu")
 # Images uploaded from the CRM (signed uploads) go under this Cloudinary folder.
 CRM_MEDIA_FOLDER = os.getenv("CRM_MEDIA_FOLDER", "synelweb")
 
@@ -284,6 +287,7 @@ REST_FRAMEWORK = {
         "assistant_daily": os.getenv("ASSISTANT_DAILY_RATE", "40/day"),
         "assistant_global": os.getenv("ASSISTANT_GLOBAL_RATE", "400/day"),
         "crm_login": os.getenv("CRM_LOGIN_THROTTLE_RATE", "10/hour"),
+        "crm_push_test": os.getenv("CRM_PUSH_TEST_THROTTLE_RATE", "10/hour"),
     },
     # Behind Fly's proxy: take the client IP it appends to X-Forwarded-For,
     # not the whole (client-controllable) header.

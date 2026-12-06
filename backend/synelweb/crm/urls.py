@@ -5,6 +5,8 @@ from .views import (
     DocumentUrlView,
     LoginView,
     LogoutView,
+    PushTestView,
+    PushView,
     SessionView,
     SyncView,
     UploadSignatureView,
@@ -17,5 +19,7 @@ urlpatterns = [
     path("data/", DataView.as_view(), name="crm-data"),
     path("sync/", SyncView.as_view(), name="crm-sync"),
     path("media/sign/", UploadSignatureView.as_view(), name="crm-media-sign"),
+    path("push/", PushView.as_view(), name="crm-push"),
+    path("push/test/", PushTestView.as_view(), name="crm-push-test"),
     path("media/document-url/", DocumentUrlView.as_view(), name="crm-document-url"),
 ]
