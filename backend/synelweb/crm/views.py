@@ -293,3 +293,81 @@ class DocumentUrlView(APIView):
             api_secret=api_secret,
         )
         return Response({"url": url})
+
+
+KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]+={0,2}$")
+MAX_ENDPOINT = 1000
+
+
+def subscription_from(data):
+    """{endpoint, keys: {p256dh, auth}} as the browser gives it, or None."""
+    sub = data.get("subscription") if isinstance(data, dict) else None
+    if not isinstance(sub, dict):
+        return None
+    endpoint = sub.get("endpoint")
+    keys = sub.get("keys")
+    if not isinstance(endpoint, str) or not endpoint.startswith("https://") or len(endpoint) > MAX_ENDPOINT:
+        return None
+    if not isinstance(keys, dict):
+        return None
+    p256dh, auth = keys.get("p256dh"), keys.get("auth")
+    for value, limit in ((p256dh, 200), (auth, 100)):
+        if not isinstance(value, str) or not value or len(value) > limit or not KEY_PATTERN.match(value):
+            return None
+    return {"endpoint": endpoint, "p256dh": p256dh, "auth": auth}
+
+
+class PushView(APIView):
+    """This device's push notifications: the server key, on and off."""
+
+    authentication_classes = [CrmSessionAuthentication]
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        from .push import public_key
+
+        return Response({"publicKey": public_key()})
+
+    def post(self, request):
+        from .models import PushSubscription
+
+        sub = subscription_from(request.data)
+        if sub is None:
+            return Response({"detail": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
+        PushSubscription.objects.update_or_create(
+            endpoint=sub["endpoint"],
+            defaults={"user": request.user, "p256dh": sub["p256dh"], "auth": sub["auth"]},
+        )
+        return Response({"ok": True}, status=status.HTTP_201_CREATED)
+
+    def delete(self, request):
+        from .models import PushSubscription
+
+        endpoint = request.data.get("endpoint") if isinstance(request.data, dict) else None
+        if not isinstance(endpoint, str) or not endpoint:
+            return Response({"detail": "invalid"}, status=status.HTTP_400_BAD_REQUEST)
+        PushSubscription.objects.filter(endpoint=endpoint, user=request.user).delete()
+        return Response({"ok": True})
+
+
+class PushTestView(APIView):
+    """A test notification to the signed-in user's own devices."""
+
+    authentication_classes = [CrmSessionAuthentication]
+    permission_classes = [IsAdminUser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "crm_push_test"
+
+    def post(self, request):
+        from .push import send
+
+        sent = send(
+            {
+                "title": "Próbaértesítés",
+                "body": "Így jelzi a CRM az új ajánlatkéréseket.",
+                "url": "/deals",
+                "tag": "crm-push-test",
+            },
+            request.user.crm_push_subscriptions.all(),
+        )
+        return Response({"sent": sent})

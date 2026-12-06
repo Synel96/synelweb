@@ -7,6 +7,7 @@ CrmLink only remembers which CRM record id belongs to which row, plus the
 CRM-only extras the site does not use (e.g. image alt texts, SEO fields).
 """
 
+from django.conf import settings
 from django.db import models
 
 
@@ -43,3 +44,41 @@ class CrmLink(models.Model):
 
     def __str__(self):
         return f"{self.collection}/{self.record_id} → {self.object_id}"
+
+
+class PushSubscription(models.Model):
+    """A CRM user's device that asked for push notifications (Web Push)."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="crm_push_subscriptions"
+    )
+    endpoint = models.CharField(max_length=1000, unique=True)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Push-feliratkozás"
+        verbose_name_plural = "Push-feliratkozások"
+
+    def __str__(self):
+        return f"{self.user} – {self.endpoint[:60]}"
+
+
+class PushKeys(models.Model):
+    """The server's VAPID key pair, made on first use (one row).
+
+    The browsers' push services only accept messages signed with the key
+    that the device subscribed with, so it must not change afterwards.
+    """
+
+    public_key = models.CharField(max_length=200)
+    private_key = models.CharField(max_length=200)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Push-kulcspár"
+        verbose_name_plural = "Push-kulcspár"
+
+    def __str__(self):
+        return f"VAPID {self.public_key[:16]}…"
