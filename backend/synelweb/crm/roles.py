@@ -22,24 +22,28 @@ ROLES = {
         "areas": {"business": FULL, "finance": FULL, "content": FULL},
         "export": True,
         "users": True,
+        "log": True,
     },
     "manager": {
         "label": "Üzletvezető",
         "areas": {"business": FULL, "finance": FULL, "content": FULL},
         "export": True,
         "users": False,
+        "log": True,
     },
     "employee": {
         "label": "Alkalmazott",
         "areas": {"business": EDIT, "finance": NONE, "content": NONE},
         "export": False,
         "users": False,
+        "log": False,
     },
     "editor": {
         "label": "Tartalomszerkesztő",
         "areas": {"business": NONE, "finance": NONE, "content": FULL},
         "export": False,
         "users": False,
+        "log": False,
     },
 }
 
@@ -87,6 +91,7 @@ def permissions(user):
         "areas": dict(role["areas"]),
         "export": role["export"],
         "users": role["users"],
+        "log": role["log"],
     }
 
 
@@ -113,3 +118,18 @@ def can(user, collection, op):
 
 def can_manage_users(user):
     return bool(user.is_authenticated and user.is_active and user.is_staff and ROLES[role_of(user)]["users"])
+
+
+def can_view_log(user):
+    return bool(user.is_authenticated and user.is_active and user.is_staff and ROLES[role_of(user)]["log"])
+
+
+def profile_for(user):
+    """The user's CrmProfile, made on first need (keeping the current role)."""
+    from .models import CrmProfile
+
+    profile = getattr(user, "crm_profile", None)
+    if profile is None:
+        profile, _ = CrmProfile.objects.get_or_create(user=user, defaults={"role": role_of(user)})
+        user.crm_profile = profile
+    return profile

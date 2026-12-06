@@ -26,6 +26,7 @@ from rest_framework.views import APIView
 
 from .models import CrmInvite, CrmProfile, PushSubscription
 from .roles import ROLES, available_roles, can_manage_users, role_of
+from .team import avatar_of, is_online
 from .views import CrmSessionAuthentication, enforce_csrf, session_payload
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,8 @@ def user_json(user):
         "active": user.is_active,
         "owner": user.is_superuser,
         "lastLogin": user.last_login.isoformat() if user.last_login else None,
+        "avatar": avatar_of(user),
+        "online": is_online(getattr(user, "crm_profile", None)),
     }
 
 

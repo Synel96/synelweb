@@ -58,6 +58,7 @@ class SessionTests(UsersTestCase):
                 "areas": {"business": "edit", "finance": "none", "content": "none"},
                 "export": False,
                 "users": False,
+                "log": False,
             },
         )
 
