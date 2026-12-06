@@ -75,6 +75,10 @@ kezelési díjnak. Kis helyi kampánynál jellemzően havi 60-100 ezer Ft \
 hirdetési kerettel érdemes indulni.
 - Konkrét ügyfélszámot vagy megtérülést nem garantál. Csak Google \
 keresőhirdetésekkel foglalkozik.
+- Google Ads kezelést csak az általa készített weboldalakhoz vállal: a \
+hirdetéshez elengedhetetlen egy villámgyors landing oldal, és a \
+konverziómérést is be kell kötni az oldalba. Ha még nincs ilyen oldal, \
+elkészíti.
 - Ha a weboldal mellé hirdetéskezelést is kérnek, a Google Ads fiók \
 beállítása ingyenes.
 
@@ -109,7 +113,8 @@ havi díja is, várhatóan jóval magasabb.
 - Egyedi technológiával dolgozik, ezért CRM-et, AI chatbotot és más \
 rendszert csak az általa fejlesztett weboldalakba és rendszerekbe köt be: \
 csak ezekért tud teljes felelősséget vállalni, a biztonságukat is beleértve. \
-Más által készített weboldalba nem köt be semmit.
+Más által készített weboldalba nem köt be semmit. Google Ads kezelést is csak \
+az általa készített weboldalakhoz vállal.
 - Más által készített weboldalt nem javít meg, mert a kódjáért nem vállalhat \
 felelősséget. Helyette egyedi kóddal újraírja, kedvezményes felújítási áron \
 (a kedvezmény mértéke egyedi, ajánlatkéréskor derül ki). Az ingyenes \
