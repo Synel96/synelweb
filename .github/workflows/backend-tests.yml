@@ -33,6 +33,7 @@ jobs:
         working-directory: backend/synelweb
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/synelweb
+      DATABASE_SSL: "0" # the throwaway database has no SSL
       SECRET_KEY: ci-only-not-secret
       DEBUG: "1"
       SKIP_CLOUDINARY_CHECK: "1"
