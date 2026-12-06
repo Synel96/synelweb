@@ -112,13 +112,35 @@ class ChatTests(SimpleTestCase):
 
     def test_reply_and_cta(self):
         with mock.patch.object(chat, "ask", return_value=(gemini_response({"reply": " 150 000 Ft-tól. ", "cta": "quote"}), "m1")):
-            self.assertEqual(chat.reply(QUESTION, "hu"), {"reply": "150 000 Ft-tól.", "cta": "quote", "declined": False})
+            self.assertEqual(chat.reply(QUESTION, "hu"), {"reply": "150 000 Ft-tól.", "cta": "quote", "declined": False, "brief": ""})
 
     def test_declined_off_topic_question(self):
         answer = chat.parse_answer(json.dumps({"reply": "Ebben nem segíthetek.", "cta": "none", "declined": True}))
         self.assertTrue(answer["declined"])
         self.assertFalse(chat.parse_answer(json.dumps({"reply": "x", "cta": "none", "declined": "yes"}))["declined"])
         self.assertFalse(chat.parse_answer(json.dumps({"reply": "x", "cta": "none"}))["declined"])
+
+    def test_brief_for_a_quote_without_personal_data(self):
+        answer = chat.parse_answer(json.dumps({
+            "reply": "Ajánlom a landing oldalt.",
+            "cta": "quote",
+            "declined": False,
+            "brief": "Landing oldal kell a fodrászatomnak,  online foglalással. Írjatok: kati@pelda.hu, +36 30 123 4567.",
+        }))
+        self.assertTrue(answer["brief"].startswith("Landing oldal kell a fodrászatomnak, online foglalással."))
+        self.assertNotIn("@", answer["brief"])
+        self.assertNotIn("123", answer["brief"])
+
+    def test_brief_only_with_a_quote(self):
+        answer = chat.parse_answer(json.dumps({"reply": "x", "cta": "services", "declined": False, "brief": "Webshop kell."}))
+        self.assertEqual(answer["brief"], "")
+        self.assertEqual(chat.parse_answer(json.dumps({"reply": "x", "cta": "quote"}))["brief"], "")
+
+    def test_rules_keep_contact_details_out_of_the_chat(self):
+        body = chat._request_body(QUESTION, "hu")
+        text = body["systemInstruction"]["parts"][0]["text"]
+        self.assertIn("Never ask for the visitor's name, e-mail address or phone number", text)
+        self.assertIn("brief", body["generationConfig"]["responseSchema"]["required"])
 
     def test_unknown_cta_becomes_none(self):
         self.assertEqual(chat.parse_answer(json.dumps({"reply": "Szia", "cta": "buy"}))["cta"], "none")

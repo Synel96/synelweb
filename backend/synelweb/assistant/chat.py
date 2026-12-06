@@ -10,6 +10,7 @@ conversation with each question.
 
 import json
 import logging
+import re
 
 from django.conf import settings
 
@@ -22,6 +23,11 @@ logger = logging.getLogger(__name__)
 MAX_MESSAGES = 12
 MAX_QUESTION_CHARS = 500
 MAX_REPLY_CHARS = 1500
+MAX_BRIEF_CHARS = 600
+# Personal data never belongs in the brief: the site shows it in the quote
+# card, but it was written by the model from the chat. Taken out in case.
+EMAIL_RE = re.compile(r"\S+@\S+")
+PHONE_RE = re.compile(r"\+?\d[\d\s()/-]{6,}\d")
 CTAS = ("none", "quote", "contact", "services", "siteCheck")
 
 RESPONSE_SCHEMA = {
@@ -30,9 +36,10 @@ RESPONSE_SCHEMA = {
         "reply": {"type": "STRING"},
         "cta": {"type": "STRING", "enum": list(CTAS)},
         "declined": {"type": "BOOLEAN"},
+        "brief": {"type": "STRING"},
     },
-    "required": ["reply", "cta", "declined"],
-    "propertyOrdering": ["reply", "cta", "declined"],
+    "required": ["reply", "cta", "declined", "brief"],
+    "propertyOrdering": ["reply", "cta", "declined", "brief"],
 }
 
 SYSTEM_INSTRUCTION = """\
@@ -99,6 +106,20 @@ Szilveszter, "services" (the services and prices page) when they want to \
 browse the offer, "siteCheck" (the free website check) when they ask about \
 their current site, otherwise "none".
 
+"brief": only with cta "quote", when the conversation already shows what \
+the visitor needs: a short summary of their project for the quote request, \
+in 1-3 plain sentences, in the visitor's language, written as the visitor \
+("I need..."): the kind of business, the service that fits, what the site \
+should do or contain, languages, anything else they said. Only what they \
+actually said, nothing invented. Never names, e-mail addresses, phone \
+numbers or addresses. Otherwise an empty string.
+
+Never ask for the visitor's name, e-mail address or phone number, and \
+don't tell them to write it in the chat. When they want an offer, use cta \
+"quote": the site then shows a short form under your answer, prefilled with \
+the brief, where they can send their request with their contact details \
+directly to Szilveszter.
+
 Facts about SynelWeb:
 {knowledge}\
 """
@@ -131,8 +152,16 @@ def _request_body(messages, lang, thinking=True):
     }
 
 
+def clean_brief(value):
+    """The project summary, without personal data; "" if there is none."""
+    if not isinstance(value, str):
+        return ""
+    brief = PHONE_RE.sub("", EMAIL_RE.sub("", value))
+    return " ".join(brief.split())[:MAX_BRIEF_CHARS]
+
+
 def parse_answer(text):
-    """{"reply", "cta", "declined"} from Gemini's JSON, or ChatError."""
+    """{"reply", "cta", "declined", "brief"} from Gemini's JSON, or ChatError."""
     try:
         answer = json.loads(text)
     except (TypeError, ValueError) as error:
@@ -144,10 +173,13 @@ def parse_answer(text):
     if not reply:
         raise ChatError("empty reply")
     cta = answer.get("cta")
+    cta = cta if cta in CTAS else "none"
     return {
         "reply": reply,
-        "cta": cta if cta in CTAS else "none",
+        "cta": cta,
         "declined": answer.get("declined") is True,
+        # Only for a quote: the site turns it into the quote card.
+        "brief": clean_brief(answer.get("brief")) if cta == "quote" else "",
     }
 
 
