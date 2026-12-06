@@ -126,7 +126,8 @@ class GenericCollectionTests(CrmApiTestCase):
 
     def test_upsert_load_delete(self):
         contact = {"id": "c1", "firstName": "Péter", "lastName": "Kovács", "email": "p@example.hu"}
-        self.assertEqual(self.upsert("contacts", contact), [{"collection": "contacts", "id": "c1", "ok": True}])
+        [result] = self.upsert("contacts", contact)
+        self.assertEqual({k: result[k] for k in ("collection", "id", "ok")}, {"collection": "contacts", "id": "c1", "ok": True})
         self.assertEqual(self.load()["contacts"], [contact])
         contact["firstName"] = "Pál"
         self.upsert("contacts", contact)

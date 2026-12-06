@@ -40,13 +40,12 @@ class GenericHandler:
     def load(self):
         return [r.data for r in CrmRecord.objects.filter(collection=self.collection).order_by("id")]
 
-    def current(self, record_id):
-        """The stored record (for the log), or None."""
-        return (
-            CrmRecord.objects.filter(collection=self.collection, record_id=record_id)
-            .values_list("data", flat=True)
-            .first()
-        )
+    def current(self, record_id, lock=False):
+        """The stored record (for the log and the conflict check), or None."""
+        records = CrmRecord.objects.filter(collection=self.collection, record_id=record_id)
+        if lock:
+            records = records.select_for_update()
+        return records.values_list("data", flat=True).first()
 
     def upsert(self, record_id, record):
         CrmRecord.objects.update_or_create(
@@ -109,8 +108,10 @@ class MappedHandler:
         record.update(self.to_record(obj, link.extra or {}))
         return record
 
-    def current(self, record_id):
-        """The record as the CRM would load it (for the log), or None."""
+    def current(self, record_id, lock=False):
+        """The record as the CRM would load it (for the log and the conflict check), or None."""
+        if lock:
+            list(CrmLink.objects.select_for_update().filter(collection=self.collection, record_id=record_id))
         link, obj = self._find(record_id)
         return self._record(obj, link) if obj is not None and link is not None else None
 

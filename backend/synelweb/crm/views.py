@@ -6,6 +6,8 @@ token is also returned in the JSON body, because the CRM runs on another
 subdomain and cannot read the API's cookies.
 """
 
+import hashlib
+import json
 import logging
 import re
 import time
@@ -38,6 +40,31 @@ COLLECTION_PATTERN = re.compile(r"^[a-z][a-z0-9_-]*(:[a-z0-9_-]+){0,2}$")
 ID_PATTERN = re.compile(r"^[A-Za-z0-9@._:-]{1,100}$")
 MAX_CHANGES = 500
 CORE_COLLECTIONS = ("contacts", "companies", "deals", "tasks", "activities")
+
+
+def record_version(record):
+    """A short fingerprint of a record as the server has it (None: no record).
+
+    The CRM sends back the version it edited ("base"); if the record has
+    changed on the server since, the change is refused as a conflict instead
+    of silently overwriting someone else's edit.
+    """
+    if record is None:
+        return None
+    raw = json.dumps(record, sort_keys=True, ensure_ascii=False, default=str, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def last_editor(collection, record_id):
+    from .models import AuditEntry
+
+    entry = (
+        AuditEntry.objects.filter(collection=collection, record_id=record_id)
+        .exclude(action=AuditEntry.LOGIN)
+        .order_by("-id")
+        .first()
+    )
+    return (entry.user_name, entry.at.isoformat()) if entry else ("", None)
 
 
 def handler_for(collection):
@@ -179,6 +206,7 @@ class DataView(APIView):
 
         names |= set(CrmRecord.objects.values_list("collection", flat=True).distinct())
         collections = {}
+        versions = {}
         errors = []
         from .roles import can
 
@@ -189,10 +217,13 @@ class DataView(APIView):
             try:
                 with transaction.atomic():
                     collections[name] = handler_for(name).load()
+                versions[name] = {
+                    r["id"]: record_version(r) for r in collections[name] if isinstance(r, dict) and "id" in r
+                }
             except Exception:
                 logger.exception("Loading CRM collection %s failed", name)
                 errors.append(name)
-        return Response({"collections": collections, "errors": errors})
+        return Response({"collections": collections, "versions": versions, "errors": errors})
 
 
 class SyncView(APIView):
@@ -231,18 +262,35 @@ class SyncView(APIView):
             handler = handler_for(collection)
             try:
                 with transaction.atomic():
-                    before = handler.current(record_id)
+                    before = handler.current(record_id, lock=True)
                     record = None
-                    if op == "delete":
+                    if op == "delete" and before is None:
+                        pass  # already gone (e.g. someone else deleted it)
+                    elif "base" in change and change["base"] != record_version(before):
+                        raise Conflict(before)
+                    elif op == "delete":
                         handler.delete(record_id)
                     else:
                         record = change.get("record")
                         if not isinstance(record, dict) or record.get("id") != record_id:
                             raise RecordError("Érvénytelen rekord")
                         handler.upsert(record_id, record)
+                    result["version"] = None if op == "delete" else record_version(handler.current(record_id))
                 result["ok"] = True
-                record_change(request.user, collection, record_id, op, before, record)
                 deploy = deploy or getattr(handler, "needs_deploy", False)
+                record_change(request.user, collection, record_id, op, before, record)
+            except Conflict as exc:
+                by, at = last_editor(collection, record_id)
+                title = record_title(change if exc.record is None else {"record": exc.record, "id": record_id})
+                who = by or "valaki más"
+                what = "törölte" if exc.record is None else "módosította"
+                result["error"] = f"{title}: közben {who} {what}, ezért a módosításod nem lett mentve"
+                result["conflict"] = {
+                    "record": exc.record,
+                    "version": record_version(exc.record),
+                    "by": by,
+                    "at": at,
+                }
             except RecordError as exc:
                 result["error"] = f"{record_title(change)}: {exc}"
             except Exception:
@@ -252,6 +300,14 @@ class SyncView(APIView):
         if deploy:
             transaction.on_commit(lambda: trigger_vercel_deploy("crm content changed"))
         return Response({"results": results})
+
+
+class Conflict(Exception):
+    """The record changed on the server since the CRM loaded it."""
+
+    def __init__(self, record):
+        super().__init__("conflict")
+        self.record = record
 
 
 def record_title(change):

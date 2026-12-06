@@ -152,3 +152,61 @@ class AuditTests(UsersTestCase):
             self.sign_in_as(user)
             self.assertEqual(self.client.get("/crm-api/log/").status_code == 200, allowed, role)
             self.assertEqual(self.client.get("/crm-api/auth/me/").json()["user"]["permissions"]["log"], allowed)
+
+
+class ConflictTests(UsersTestCase):
+    def load(self):
+        body = self.client.get("/crm-api/data/").json()
+        return body["versions"]
+
+    def test_versions_are_loaded_and_returned_after_saving(self):
+        self.sign_in()
+        [result] = self.sync(upsert("deals", deal()))
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.load()["deals"]["D1"], result["version"])
+
+    def test_an_edit_on_an_old_version_is_refused_and_says_who_changed_it(self):
+        anna = make_user("anna", "employee", first_name="Kiss Anna")
+        self.sign_in()
+        [created] = self.sync(upsert("deals", deal()))
+        base = created["version"]
+
+        self.sign_in_as(anna)  # Anna changes it in the meantime
+        [first] = self.sync({**upsert("deals", deal(value=300)), "base": base})
+        self.assertTrue(first["ok"])
+
+        self.sign_in()  # the admin still edits the version loaded before
+        [late] = self.sync({**upsert("deals", deal(title="Más cím")), "base": base})
+        self.assertFalse(late["ok"])
+        self.assertEqual(late["conflict"]["by"], "Kiss Anna")
+        self.assertEqual(late["conflict"]["record"]["value"], 300)
+        self.assertEqual(late["conflict"]["version"], first["version"])
+        self.assertIn("Kiss Anna módosította", late["error"])
+        self.assertEqual(self.client.get("/crm-api/data/").json()["collections"]["deals"][0]["title"], "Weboldal")
+
+        # With the fresh version it goes through.
+        [retry] = self.sync({**upsert("deals", deal(title="Más cím", value=300)), "base": late["conflict"]["version"]})
+        self.assertTrue(retry["ok"])
+
+    def test_deleted_meanwhile(self):
+        self.sign_in()
+        [created] = self.sync(upsert("deals", deal()))
+        self.sync({"op": "delete", "collection": "deals", "id": "D1", "base": created["version"]})
+        [late] = self.sync({**upsert("deals", deal(value=5)), "base": created["version"]})
+        self.assertFalse(late["ok"])
+        self.assertIsNone(late["conflict"]["record"])
+        self.assertIn("törölte", late["error"])
+        # Deleting what is already gone is fine.
+        [again] = self.sync({"op": "delete", "collection": "deals", "id": "D1", "base": created["version"]})
+        self.assertTrue(again["ok"])
+
+    def test_new_record_and_old_clients(self):
+        self.sign_in()
+        [new] = self.sync({**upsert("deals", deal()), "base": None})
+        self.assertTrue(new["ok"])
+        # The same id again as "new": someone created it first.
+        [dup] = self.sync({**upsert("deals", deal(value=1)), "base": None})
+        self.assertFalse(dup["ok"])
+        # Without "base" (older CRM versions) nothing is checked.
+        [old] = self.sync(upsert("deals", deal(value=2)))
+        self.assertTrue(old["ok"])
