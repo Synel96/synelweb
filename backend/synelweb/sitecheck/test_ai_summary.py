@@ -182,7 +182,7 @@ class GeminiClientTests(SimpleTestCase):
         args, kwargs = post.call_args
         self.assertIn("/models/gemini-teszt:generateContent", args[0])
         self.assertEqual(kwargs["headers"]["x-goog-api-key"], "teszt-kulcs")
-        self.assertEqual(kwargs["timeout"], 25)
+        self.assertEqual(kwargs["timeout"], 20)
         body = kwargs["json"]
         config = body["generationConfig"]
         self.assertEqual((config["temperature"], config["responseMimeType"]), (0.2, "application/json"))
@@ -222,6 +222,49 @@ class GeminiClientTests(SimpleTestCase):
         with self.assertRaises(GeminiError):
             summarise(RESULT, "mobile", "hu")
         self.assertEqual(post.call_count, 2)
+
+    @override_settings(GEMINI_FALLBACK_MODELS="gemini-tartalek")
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_a_silent_model_hands_over_at_once_and_rests(self, post):
+        # A model out of quota may just hang instead of answering 429.
+        post.side_effect = [requests.Timeout(), gemini_response(GOOD_ANSWER)]
+
+        summarise(RESULT, "mobile", "hu")
+
+        urls = [call.args[0] for call in post.call_args_list]
+        self.assertIn("/models/gemini-teszt:", urls[0])
+        self.assertIn("/models/gemini-tartalek:", urls[1])
+
+        # The next request goes straight to the model that answers.
+        post.reset_mock(side_effect=True)
+        post.side_effect = [gemini_response(GOOD_ANSWER)]
+        summarise(RESULT, "mobile", "hu")
+        self.assertIn("/models/gemini-tartalek:", post.call_args.args[0])
+
+    @override_settings(GEMINI_FALLBACK_MODELS="gemini-tartalek")
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_a_resting_model_is_still_tried_last(self, post):
+        cache.set("gemini-resting:gemini-teszt", 1, 60)
+        post.side_effect = [gemini_response({}, status_code=429), gemini_response(GOOD_ANSWER)]
+
+        summarise(RESULT, "mobile", "hu")
+
+        urls = [call.args[0] for call in post.call_args_list]
+        self.assertIn("/models/gemini-tartalek:", urls[0])
+        self.assertIn("/models/gemini-teszt:", urls[1])
+
+    @mock.patch("sitecheck.ai_summary.requests.post")
+    def test_lite_models_are_tried_first_and_latest_aliases_last(self, post):
+        self.models_get.return_value = models_list(
+            "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-pro"
+        )
+        post.return_value = gemini_response({}, status_code=429)
+
+        with self.assertRaises(GeminiError):
+            summarise(RESULT, "mobile", "hu")
+
+        urls = [call.args[0].split("/models/")[1].split(":")[0] for call in post.call_args_list]
+        self.assertEqual(urls, ["gemini-teszt", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"])
 
     @override_settings(GEMINI_FALLBACK_MODELS="gemini-tartalek, gemini-harmadik")
     @mock.patch("sitecheck.ai_summary.requests.post")
