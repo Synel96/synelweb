@@ -1,0 +1,51 @@
+# Runs the Django backend's tests on every pull request, with a throwaway
+# PostgreSQL like production. A failing run shows a red check on the pull
+# request, so a broken change is seen before it is merged. On main the deploy
+# workflow (fly-deploy.yml) runs these first and only deploys if they pass.
+# No secrets are needed: Cloudinary, e-mail and push are faked in the tests.
+
+name: Backend tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-tests.yml"
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: synelweb
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend/synelweb
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/synelweb
+      DATABASE_SSL: "0" # the throwaway database has no SSL
+      SECRET_KEY: ci-only-not-secret
+      DEBUG: "1"
+      SKIP_CLOUDINARY_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11" # same as the Dockerfile
+          cache: pip
+          cache-dependency-path: backend/synelweb/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Migrations are complete
+        run: python manage.py makemigrations --check --dry-run
+      - name: Tests
+        run: python manage.py test

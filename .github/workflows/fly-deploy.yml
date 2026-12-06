@@ -1,7 +1,8 @@
 # Deploys the Django backend to Fly.io whenever backend code lands on main,
 # so nobody has to run `flyctl deploy` by hand. Migrations run on Fly as the
 # release command (see backend/synelweb/fly.toml) before the new version
-# takes traffic.
+# takes traffic. The backend tests (backend-tests.yml) run first; if they
+# fail, nothing is deployed.
 #
 # One-time setup: create a deploy token with
 #   fly tokens create deploy -a synelweb
@@ -16,6 +17,7 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/fly-deploy.yml"
+      - ".github/workflows/backend-tests.yml"
   # Also runnable by hand from the Actions tab.
   workflow_dispatch:
 
@@ -25,8 +27,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tests:
+    uses: ./.github/workflows/backend-tests.yml
+
   deploy:
     name: flyctl deploy
+    needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:

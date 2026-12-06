@@ -129,7 +129,9 @@ if db_url:
         "default": dj_database_url.parse(
             db_url,
             conn_max_age=0,
-            ssl_require=True,
+            # Production (Neon) always requires SSL; DATABASE_SSL=0 is only for
+            # a local throwaway database, e.g. the CI tests.
+            ssl_require=os.getenv("DATABASE_SSL", "1") != "0",
         )
     }
     DISABLE_SERVER_SIDE_CURSORS = True

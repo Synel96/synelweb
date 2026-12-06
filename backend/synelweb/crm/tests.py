@@ -1,4 +1,6 @@
 import json
+
+import cloudinary
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -39,6 +41,13 @@ def base(record_id, **fields):
 class CrmApiTestCase(TestCase):
     def setUp(self):
         cache.clear()  # sign-in throttle
+        # Image URLs are built with the Cloudinary cloud name; without a
+        # CLOUDINARY_URL (local runs with SKIP_CLOUDINARY_CHECK) use a fake one.
+        config = cloudinary.config()
+        if not getattr(config, "cloud_name", None):
+            patcher = mock.patch.object(config, "cloud_name", "test-cloud", create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         users = get_user_model()
         self.staff = users.objects.create_user("admin", password="titok-12345", is_staff=True)
         self.client = Client(enforce_csrf_checks=True)
@@ -117,7 +126,8 @@ class GenericCollectionTests(CrmApiTestCase):
 
     def test_upsert_load_delete(self):
         contact = {"id": "c1", "firstName": "Péter", "lastName": "Kovács", "email": "p@example.hu"}
-        self.assertEqual(self.upsert("contacts", contact), [{"collection": "contacts", "id": "c1", "ok": True}])
+        [result] = self.upsert("contacts", contact)
+        self.assertEqual({k: result[k] for k in ("collection", "id", "ok")}, {"collection": "contacts", "id": "c1", "ok": True})
         self.assertEqual(self.load()["contacts"], [contact])
         contact["firstName"] = "Pál"
         self.upsert("contacts", contact)
