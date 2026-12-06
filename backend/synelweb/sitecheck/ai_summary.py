@@ -34,14 +34,21 @@ NOT_TEXT_MODELS = (
     "live", "native", "genie", "decision", "robotics", "computer-use", "aqa", "omni",
     "antigravity", "learnlm",
 )
-# Per attempt. A normal answer takes ~10 s; one that hasn't come in 25 s
-# usually never does, so another attempt is the better bet.
-TIMEOUT_SECONDS = 25
+# Per attempt. A normal answer takes ~10 s; one that hasn't come in 20 s
+# usually never does (a model out of quota can simply hang instead of
+# answering 429), so the next model is the better bet.
+TIMEOUT_SECONDS = 20
 # All attempts together, over every model: within the 60 s the site waits
 # (gunicorn allows 120 s).
 BUDGET_SECONDS = 50
-# Attempts per model when it doesn't answer at all.
+# Attempts on the last model left when it doesn't answer at all.
 ATTEMPTS = 2
+# A model that failed rests for a while: later requests try the others
+# first, so only one visitor waits for a model that hangs or is out of
+# quota. Seconds, by what happened.
+REST_KEY = "gemini-resting:{model}"
+REST_SECONDS = {"timeout": 10 * 60, 429: 30 * 60, 403: 6 * 60 * 60, 404: 6 * 60 * 60}
+REST_SECONDS_DEFAULT = 2 * 60
 # Answers after which the next model is tried: out of quota (429), the
 # model unknown or not allowed for the key (404, 403), Google failing (5xx).
 NEXT_MODEL_STATUSES = {403, 404, 429, 500, 502, 503, 504}
@@ -381,19 +388,34 @@ def discover_models(key):
             and not any(word in lowered for word in NOT_TEXT_MODELS)
         ):
             found.append(name)
-    found.sort(key=lambda name: 0 if ("flash" in name or "lite" in name) else 1)
+    found.sort(key=_discovered_order)
     # A failed lookup is retried sooner than a good one.
     cache.set(MODELS_CACHE_KEY, found, MODELS_CACHE_SECONDS if found else 10 * 60)
     logger.info("Gemini models for the key: %s", found)
     return found
 
 
+def _discovered_order(name):
+    """Lite models first: their quota is separate from the main Flash model,
+    which is the one usually out of quota. Then Flash, then the rest;
+    "-latest" aliases (which may point at the very model that failed) last
+    within each group."""
+    group = 0 if "lite" in name else 1 if "flash" in name else 2
+    return (group, name.endswith("-latest"))
+
+
+def _rest(model, reason):
+    cache.set(REST_KEY.format(model=model), 1, REST_SECONDS.get(reason, REST_SECONDS_DEFAULT))
+
+
 def _candidates(key):
-    """Models in the order to try: configured first, then discovered ones."""
+    """Models in the order to try: configured first, then discovered ones;
+    the resting ones only after all the others."""
     configured = models()
-    yield from configured
-    extra = [m for m in discover_models(key) if m not in configured]
-    yield from extra[:MAX_DISCOVERED]
+    extra = [m for m in discover_models(key) if m not in configured][:MAX_DISCOVERED]
+    ordered = configured + extra
+    resting = {m for m in ordered if cache.get(REST_KEY.format(model=m))}
+    return [m for m in ordered if m not in resting] + [m for m in ordered if m in resting]
 
 
 def _ask(key, input_text, lang):
@@ -407,13 +429,16 @@ def ask(key, build_body):
     build_body(thinking) is the request to send; thinking=False when a model
     turned out to have no thinking levels. Shared with the site's chatbot.
 
-    A model out of quota (or unknown, or failing) hands over to the next one;
-    a model that doesn't answer at all is asked once more first. Everything
-    stays within BUDGET_SECONDS.
+    A model out of quota (or unknown, or failing, or silent) hands over to the
+    next one and rests for a while (REST_SECONDS); the last model left is
+    asked once more when it doesn't answer. Everything stays within
+    BUDGET_SECONDS.
     """
     started = time.monotonic()
     problems = []
-    for model in _candidates(key):
+    candidates = _candidates(key)
+    for index, model in enumerate(candidates):
+        is_last = index == len(candidates) - 1
         thinking = True
         attempt = 0
         while attempt < ATTEMPTS:
@@ -431,7 +456,10 @@ def ask(key, build_body):
             except requests.Timeout:
                 logger.warning("Gemini %s attempt %s didn't answer in time", model, attempt)
                 problems.append(f"{model}: timeout")
-                continue
+                _rest(model, "timeout")
+                if is_last:
+                    continue
+                break
             except requests.RequestException as error:
                 raise GeminiError(f"request failed: {error.__class__.__name__}") from error
 
@@ -448,6 +476,7 @@ def ask(key, build_body):
                 continue
             problems.append(f"{model}: {response.status_code}")
             if response.status_code in NEXT_MODEL_STATUSES:
+                _rest(model, response.status_code)
                 logger.warning("Gemini %s answered %s, trying the next model: %s", model, response.status_code, detail)
                 break
             raise GeminiError(f"Gemini {model} answered {response.status_code}: {detail}")
