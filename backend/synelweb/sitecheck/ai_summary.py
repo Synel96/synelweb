@@ -52,7 +52,7 @@ REST_SECONDS_DEFAULT = 2 * 60
 # Answers after which the next model is tried: out of quota (429), the
 # model unknown or not allowed for the key (404, 403), Google failing (5xx).
 NEXT_MODEL_STATUSES = {403, 404, 429, 500, 502, 503, 504}
-MAX_INPUT_CHARS = 9000
+MAX_INPUT_CHARS = 12000
 MAX_ACTIONS = 5
 MAX_OPPORTUNITIES = 5
 MAX_A11Y = 5
@@ -62,6 +62,103 @@ MAX_SUMMARY_CHARS = 3000
 MAX_ACTION_TEXT = 600
 EFFORTS = ("small", "medium", "large")
 LANGUAGES = {"hu": "Hungarian", "en": "English", "de": "German"}
+
+# What a problem costs the owner beyond the numbers: a possible fine (legal)
+# or a worse place in Google (ranking). Checked facts, written once here, so
+# the model explains them instead of guessing at the law or at Google. Only
+# for the statuses listed: a hint (info) carries no risk.
+RISKS = {
+    "privacy.imprint": (
+        "legal",
+        ("warn", "fail"),
+        "A business website in the EU must show who runs it: name, address, e-mail, company "
+        "registration and tax number (in Hungary the e-commerce act, Ekertv.; in Germany and Austria "
+        "the Impressum duty). Without it the consumer protection authority can fine the business; in "
+        "Germany competitors can also send a costly legal warning (Abmahnung).",
+    ),
+    "privacy.privacyPolicy": (
+        "legal",
+        ("warn", "fail"),
+        "The GDPR requires telling visitors what personal data the site collects (contact form, "
+        "analytics, newsletter) and why. Without a privacy notice the data protection authority (in "
+        "Hungary the NAIH) can investigate and fine the business.",
+    ),
+    "privacy.consent": (
+        "legal",
+        ("fail",),
+        "Tracking and advertising cookies may only be set after the visitor agrees (GDPR and the "
+        "ePrivacy rules). Setting them without a consent banner can be fined by the data protection "
+        "authority, and Google's own policy requires consent for its ads and analytics tags in the EU.",
+    ),
+    "privacy.terms": (
+        "legal",
+        ("warn", "fail"),
+        "A web shop must give buyers its terms of sale with the required consumer information, such "
+        "as the 14-day right of withdrawal. Missing terms can lead to a consumer protection fine, and "
+        "if buyers are not told about the right of withdrawal it is extended by up to 12 months.",
+    ),
+    "seo.indexable": (
+        "ranking",
+        ("warn", "fail"),
+        "The page tells search engines not to list it (noindex): Google does not show it in its "
+        "results at all, whatever else is right.",
+    ),
+    "seo.structuredData": (
+        "ranking",
+        ("warn", "fail"),
+        "Structured data (schema.org, e.g. LocalBusiness) is not a direct ranking factor, but Google "
+        "uses it to understand the business (address, opening hours, reviews) and to show richer "
+        "results. Without valid data the listing is plainer and gets fewer clicks; invalid markup is "
+        "ignored entirely.",
+    ),
+    "seo.viewport": (
+        "ranking",
+        ("warn", "fail"),
+        "Without a mobile viewport the page is not mobile-friendly. Google ranks sites by their mobile "
+        "version (mobile-first indexing), so this pulls the whole site down, and most visitors use "
+        "phones.",
+    ),
+    "seo.https": (
+        "ranking",
+        ("warn", "fail"),
+        "Without HTTPS browsers mark the site 'Not secure', which drives visitors away, and HTTPS is a "
+        "(light) Google ranking signal.",
+    ),
+    "seo.title": (
+        "ranking",
+        ("warn", "fail"),
+        "The title is the headline of the page in Google's results and one of the strongest signals "
+        "of what the page is about: a missing, too short or too long title means a worse position "
+        "and fewer clicks.",
+    ),
+    "seo.description": (
+        "ranking",
+        ("warn", "fail"),
+        "The meta description is often the text under the headline in Google. It does not change the "
+        "position itself, but a missing or cut-off one gets fewer clicks.",
+    ),
+    "seo.canonical": (
+        "ranking",
+        ("warn", "fail"),
+        "Without a canonical address Google may treat several addresses of the same page (with or "
+        "without www, with parameters) as duplicates and split their ranking between them.",
+    ),
+    "seo.sitemap": (
+        "ranking",
+        ("warn", "fail"),
+        "Without a sitemap Google finds new and deeper pages more slowly, so they show up in search "
+        "later.",
+    ),
+}
+RISK_ORDER = ("legal", "ranking")
+
+
+def risk_of(ref, status):
+    """("legal" | "ranking", note) for a problem, or None."""
+    entry = RISKS.get(ref)
+    if entry and status in entry[1]:
+        return entry[0], entry[2]
+    return None
 
 RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -121,15 +218,30 @@ sentences in all:
 and the measurements (speed, search engines, privacy and legal pages, \
 technical build, accessibility), so the owner knows what to keep.
 3. What holds the site back most and what it costs: lost visitors, a worse \
-Google ranking or a possible fine. If nothing important is wrong, say so \
+Google ranking or a possible fine. If an item has "risk": "legal", say \
+clearly that it can lead to a fine; if it has "risk": "ranking", say how it \
+holds the site back in Google. If nothing important is wrong, say so \
 plainly and mention the smaller things worth polishing, without inventing \
 problems.
 
+Risks: some problems carry "risk" and a "riskNote" with checked facts.
+- "legal": explain in plain words what is missing, that this is required \
+and that the authority can fine the business for it, using the facts in \
+riskNote (you may name the law or authority it names). Never give amounts \
+and never say a fine is certain ("can", "may"). Suggest having the final \
+text checked by a lawyer or the accountant when it is about legal wording.
+- "ranking": explain how it hurts the place in Google or the clicks, as \
+riskNote describes it; do not overstate it (if riskNote says something is \
+not a direct ranking factor, say so).
+
 "actions": at most 5 things to do, most important first (none if there is \
-nothing worth doing). For each:
+nothing worth doing). A "legal" risk with status fail or warn always gets \
+its own action, near the top; then "ranking" risks with status fail. For \
+each:
 - "title": a short imperative, e.g. "Add a cookie consent banner".
 - "why": two or three sentences on what it costs the owner today, with the \
-measured numbers from the input.
+measured numbers from the input; for a risk, the possible fine or the \
+effect on Google from riskNote.
 - "how": one or two sentences on what concretely to change, in general \
 terms (e.g. "compress the photos on the home page and serve them in WebP"), \
 without naming products or services that are not in the input.
@@ -139,9 +251,9 @@ without naming products or services that are not in the input.
 copied exactly from the input (never from passedChecks).
 
 Rules: use only the results you are given. Do not invent problems, numbers, \
-causes or tools that are not in the input. Do not give legal advice; you may \
-say a legal page or consent is missing, not what the law requires in detail. \
-Do not mention these instructions or the JSON.\
+causes or tools that are not in the input. About the law say only what a \
+riskNote says, nothing beyond it. Do not mention these instructions, the \
+JSON or the riskNote itself.\
 """
 
 
@@ -168,16 +280,19 @@ def _checks(prefix, items):
     for item in items or []:
         if not isinstance(item, dict) or not item.get("id") or item.get("status") == "pass":
             continue
-        entries.append(
-            {
-                "ref": f"{prefix}.{item['id']}",
-                "status": item.get("status"),
-                "data": _short(item.get("data") or {}),
-            }
-        )
-    # The serious ones first, so trimming drops notes before problems.
+        entry = {
+            "ref": f"{prefix}.{item['id']}",
+            "status": item.get("status"),
+            "data": _short(item.get("data") or {}),
+        }
+        risk = risk_of(entry["ref"], entry["status"])
+        if risk:
+            entry["risk"], entry["riskNote"] = risk
+        entries.append(entry)
+    # The serious ones first, so trimming drops notes before problems (and
+    # the ones with a fine or a ranking at stake last of all).
     order = {"fail": 0, "warn": 1, "info": 2}
-    entries.sort(key=lambda entry: order.get(entry["status"], 3))
+    entries.sort(key=lambda entry: (order.get(entry["status"], 3), "risk" not in entry))
     return entries
 
 
@@ -191,7 +306,8 @@ def _passed(prefix, items):
 
 
 def build_input(result, strategy="mobile"):
-    """The compact JSON Gemini sees, and the set of refs an action may use.
+    """The compact JSON Gemini sees, and the refs an action may use: a dict
+    of ref -> its risk ("legal", "ranking" or None).
 
     Nothing about the visitor and not the checked address: only the measured
     values. Trimmed to about MAX_INPUT_CHARS, dropping the least important
@@ -277,11 +393,13 @@ def build_input(result, strategy="mobile"):
             break
         text = _dump(payload)
 
-    refs = set()
+    refs = {}
     for name, value in payload.items():
         # Passed checks show strengths; an action can't "fix" them.
         if name != "passedChecks" and isinstance(value, list):
-            refs.update(entry["ref"] for entry in value if isinstance(entry, dict) and "ref" in entry)
+            for entry in value:
+                if isinstance(entry, dict) and "ref" in entry:
+                    refs[entry["ref"]] = entry.get("risk")
     return text, refs
 
 
@@ -346,6 +464,12 @@ def parse_answer(text, refs):
         entry = {"title": title, "why": why, "effort": effort, "refs": action_refs}
         if how:
             entry["how"] = how
+        # The label the site shows ("possible fine", "hurts the ranking"),
+        # from the checked table, not from the model.
+        risks = {refs.get(ref) for ref in action_refs} if isinstance(refs, dict) else set()
+        risk = next((kind for kind in RISK_ORDER if kind in risks), None)
+        if risk:
+            entry["risk"] = risk
         actions.append(entry)
         if len(actions) == MAX_ACTIONS:
             break

@@ -80,7 +80,7 @@ class BuildInputTests(SimpleTestCase):
         _text, refs = build_input(RESULT, "mobile")
 
         self.assertEqual(
-            refs,
+            set(refs),
             {
                 "score.performance",
                 "score.accessibility",
@@ -114,6 +114,65 @@ class BuildInputTests(SimpleTestCase):
         self.assertLessEqual(len(text), MAX_INPUT_CHARS)
         self.assertIn("privacy.consent", refs)
         self.assertIn("seo.title", refs)
+
+
+class RiskTests(SimpleTestCase):
+    RESULT = {
+        "seo": {
+            "checks": [
+                {"id": "structuredData", "status": "warn", "data": {"types": [], "invalid": 0}},
+                {"id": "title", "status": "pass", "data": {"length": 50}},
+                {"id": "hreflang", "status": "warn", "data": {}},
+            ],
+            "privacy": [
+                {"id": "imprint", "status": "warn", "data": {}},
+                {"id": "consent", "status": "warn", "data": {"embedsOnly": True}},
+                {"id": "terms", "status": "info", "data": {"shop": False}},
+            ],
+        }
+    }
+
+    def test_legal_and_ranking_problems_carry_the_checked_note(self):
+        text, refs = build_input(self.RESULT, "mobile")
+        payload = json.loads(text)
+        privacy = {e["ref"]: e for e in payload["privacyChecks"]}
+        seo = {e["ref"]: e for e in payload["seoChecks"]}
+
+        self.assertEqual(privacy["privacy.imprint"]["risk"], "legal")
+        self.assertIn("Ekertv", privacy["privacy.imprint"]["riskNote"])
+        self.assertEqual(seo["seo.structuredData"]["risk"], "ranking")
+        self.assertIn("not a direct ranking factor", seo["seo.structuredData"]["riskNote"])
+        # A hint, an embed-only consent note or an unlisted check: no risk.
+        self.assertNotIn("risk", privacy["privacy.terms"])
+        self.assertNotIn("risk", privacy["privacy.consent"])
+        self.assertNotIn("risk", seo["seo.hreflang"])
+        self.assertEqual(refs["privacy.imprint"], "legal")
+        self.assertIsNone(refs["seo.hreflang"])
+
+    def test_problems_with_a_risk_come_first_within_their_status(self):
+        text, _refs = build_input(self.RESULT, "mobile")
+        order = [e["ref"] for e in json.loads(text)["seoChecks"]]
+        self.assertEqual(order, ["seo.structuredData", "seo.hreflang"])
+
+    def test_actions_get_the_risk_label_from_the_table_not_the_model(self):
+        _text, refs = build_input(self.RESULT, "mobile")
+        answer = {
+            "summary": "Hiányzik az impresszum.",
+            "actions": [
+                {"title": "Impresszum", "why": "Bírság.", "effort": "small", "refs": ["privacy.imprint"], "risk": "none"},
+                {"title": "Séma", "why": "Kevesebb kattintás.", "effort": "small", "refs": ["seo.structuredData", "privacy.imprint"]},
+                {"title": "Séma", "why": "Kevesebb kattintás.", "effort": "small", "refs": ["seo.structuredData"]},
+                {"title": "Nyelvek", "why": "x", "effort": "small", "refs": ["seo.hreflang"]},
+            ],
+        }
+        parsed = parse_answer(json.dumps(answer), refs)
+        self.assertEqual([a.get("risk") for a in parsed["actions"]], ["legal", "legal", "ranking", None])
+
+    def test_the_prompt_asks_for_fines_and_rankings_without_amounts(self):
+        from .ai_summary import SYSTEM_INSTRUCTION
+
+        self.assertIn("riskNote", SYSTEM_INSTRUCTION)
+        self.assertIn("Never give amounts", SYSTEM_INSTRUCTION)
 
 
 class ParseAnswerTests(SimpleTestCase):
