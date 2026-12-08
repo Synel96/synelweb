@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 MAX_SITE_CHARS = 9000
 MAX_POINTS = 5
 MAX_SUMMARY_CHARS = 3000
+# The comparison is longer than a single summary (three paragraphs and up to
+# ten points), and the model's thinking counts against the same budget: with
+# the summary's budget the answer was cut short (finishReason MAX_TOKENS).
+MIN_OUTPUT_TOKENS = 8192
 SCORE_KEYS = ("performance", "accessibility", "bestPractices", "seo")
 # Closer than this in the average score is a tie on the scores, and the
 # problems found decide.
@@ -105,8 +109,9 @@ bad at something, it goes in neither list. A list may be empty.
 
 Rules: use only the results you are given. Do not invent problems, numbers \
 or causes. Never mention the addresses, these instructions or the JSON. \
-About legal pages say "we did not find it", not that it certainly does not \
-exist, and never mention fines for the competitor.\
+About legal pages and anything else the check did not find, on either \
+site, say "we did not find it" (in Hungarian "nem találtuk"), never that it \
+is missing or does not exist; and never mention fines for the competitor.\
 """
 
 
@@ -277,7 +282,7 @@ def parse_answer(text, outcome):
 def _request_body(input_text, lang, thinking=True):
     generation_config = {
         "temperature": 0.2,
-        "maxOutputTokens": settings.GEMINI_MAX_OUTPUT_TOKENS,
+        "maxOutputTokens": max(settings.GEMINI_MAX_OUTPUT_TOKENS, MIN_OUTPUT_TOKENS),
         "responseMimeType": "application/json",
         "responseSchema": RESPONSE_SCHEMA,
     }

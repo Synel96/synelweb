@@ -148,6 +148,8 @@ class CompareAPITests(APITestCase):
         self.assertEqual(post.call_count, 1)
         body = post.call_args.kwargs["json"]
         self.assertIn("competitorStrengths", body["generationConfig"]["responseSchema"]["properties"])
+        # Room for the longer answer and the model's thinking.
+        self.assertGreaterEqual(body["generationConfig"]["maxOutputTokens"], 8192)
         self.assertIn("Hungarian", body["systemInstruction"]["parts"][0]["text"])
 
     @mock.patch("sitecheck.ai_summary.requests.post")
