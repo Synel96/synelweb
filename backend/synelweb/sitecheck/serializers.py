@@ -21,3 +21,17 @@ class SiteCheckRequestSerializer(serializers.Serializer):
         if host in ("localhost",) or host.endswith(".local") or host.replace(".", "").isdigit():
             raise serializers.ValidationError("Only public websites can be checked.")
         return value
+
+
+class SiteCheckCompareSerializer(SiteCheckRequestSerializer):
+    """The visitor's site (url) and a competitor's, both checked just before."""
+
+    competitor = serializers.CharField(max_length=500)
+
+    def validate_competitor(self, value):
+        return self.validate_url(value)
+
+    def validate(self, attrs):
+        if attrs["url"].rstrip("/") == attrs["competitor"].rstrip("/"):
+            raise serializers.ValidationError({"competitor": "Enter a different website."})
+        return attrs
