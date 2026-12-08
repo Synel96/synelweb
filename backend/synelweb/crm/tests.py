@@ -11,6 +11,7 @@ from blog.models import Article
 from certificates.models import Certificate
 from core.models import News, NewsParagraph, Package, Project, ProjectImage, Review
 from quotes.models import QuoteRequest
+from sitecheck.models import SiteCheck
 
 from .models import CrmLink, CrmRecord
 from .quotes import import_pending_quotes
@@ -415,6 +416,42 @@ class OtherContentTests(CrmApiTestCase):
         record["status"] = "draft"
         self.upsert("addon:news:items", record)
         self.assertEqual(self.load()["addon:news:items"][0]["status"], "draft")
+
+
+class SiteCheckTests(CrmApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+
+    def test_checks_are_listed_newest_first_and_cannot_be_edited(self):
+        old = SiteCheck.objects.create(url="https://www.regi.hu/", strategy="desktop", performance=50)
+        new = SiteCheck.objects.create(
+            url="https://saratermal.hu/", strategy="mobile", performance=84, accessibility=90,
+            best_practices=96, seo=91,
+        )
+        [first, second] = self.load()["addon:sitechecks:items"]
+        self.assertEqual(first["id"], f"chk-{new.pk}")
+        self.assertEqual(
+            (first["host"], first["strategy"], first["scores"]["seo"]), ("saratermal.hu", "mobile", 91)
+        )
+        self.assertEqual((second["host"], second["id"]), ("regi.hu", f"chk-{old.pk}"))
+
+        [result] = self.upsert("addon:sitechecks:items", {**first, "host": "mas.hu"})
+        self.assertFalse(result["ok"])
+        self.assertIn("nem szerkeszthetők", result["error"])
+        self.assertEqual(SiteCheck.objects.get(pk=new.pk).url, "https://saratermal.hu/")
+
+        self.sync({"op": "delete", "collection": "addon:sitechecks:items", "id": first["id"]})
+        self.assertFalse(SiteCheck.objects.filter(pk=new.pk).exists())
+
+    def test_only_the_recent_ones(self):
+        from .mappers import SiteCheckHandler
+
+        with mock.patch.object(SiteCheckHandler, "LIMIT", 2):
+            for n in range(3):
+                SiteCheck.objects.create(url=f"https://o{n}.hu/", strategy="mobile")
+            hosts = [r["host"] for r in self.load()["addon:sitechecks:items"]]
+        self.assertEqual(hosts, ["o2.hu", "o1.hu"])
 
 
 class QuoteImportTests(CrmApiTestCase):
