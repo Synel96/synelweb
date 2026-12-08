@@ -10,10 +10,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .ai_summary import summarise
+from .compare import compare, scorecard
 from .models import SiteCheck
 from .pagespeed import PageSpeedError, run_pagespeed
 from .seo_audit import run_seo_audit
-from .serializers import SiteCheckRequestSerializer
+from .serializers import SiteCheckCompareSerializer, SiteCheckRequestSerializer
 from .throttles import (
     SiteCheckBurstThrottle,
     SiteCheckDailyThrottle,
@@ -162,6 +163,59 @@ class SiteCheckExplainAPIView(APIView):
             logger.warning("AI summary failed for %s (%s): %s", url, strategy, error)
             payload = {"summary": None}
             cache.set(summary_key, payload, EXPLAIN_FAILURE_SECONDS)
+        finally:
+            cache.delete(lock_key)
+        return Response(payload)
+
+
+class SiteCheckCompareAPIView(APIView):
+    """An AI comparison of the visitor's site with a competitor's.
+
+    Both sites have just been checked the usual way; this reads the two
+    results from the check cache and never runs a check itself. It answers
+    like the summary: 404 {"error": "expired"} when a result is no longer
+    cached, 202 while another request is writing the same comparison, and
+    {"summary": null} when there is no text (feature off, Gemini failing).
+    The verdict and what it is made of (scorecard()) are in every 200 answer.
+    """
+
+    throttle_classes = [SiteCheckExplainThrottle, SiteCheckExplainGlobalThrottle]
+    authentication_classes = []
+    permission_classes = []
+
+    def post(self, request):
+        serializer = SiteCheckCompareSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        strategy, lang = data["strategy"], data["lang"]
+
+        own_digest = check_digest(data["url"], strategy, lang)
+        competitor_digest = check_digest(data["competitor"], strategy, lang)
+        own = cache.get(f"sitecheck:{own_digest}")
+        competitor = cache.get(f"sitecheck:{competitor_digest}")
+        if own is None or competitor is None:
+            return Response({"error": "expired"}, status=status.HTTP_404_NOT_FOUND)
+
+        compare_key = f"sitecheck-compare:{own_digest}:{competitor_digest}"
+        cached = cache.get(compare_key)
+        if cached is not None:
+            return Response(cached)
+        # The verdict and what it is made of: measured, so always there,
+        # with or without the AI's text.
+        card = scorecard(own, competitor)
+        if not getattr(settings, "GEMINI_API_KEY", ""):
+            return Response({"summary": None, **card})
+
+        lock_key = f"{compare_key}:lock"
+        if not cache.add(lock_key, 1, EXPLAIN_LOCK_SECONDS):
+            return Response({"status": "pending"}, status=status.HTTP_202_ACCEPTED)
+        try:
+            payload = {**compare(own, competitor, strategy, lang), **card}
+            cache.set(compare_key, payload, CACHE_SECONDS)
+        except Exception as error:  # noqa: BLE001 - no comparison is fine, a 500 is not
+            logger.warning("AI comparison failed (%s): %s", strategy, error)
+            payload = {"summary": None, **card}
+            cache.set(compare_key, payload, EXPLAIN_FAILURE_SECONDS)
         finally:
             cache.delete(lock_key)
         return Response(payload)

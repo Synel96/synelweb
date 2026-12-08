@@ -321,13 +321,13 @@ def _passed(prefix, items):
     ]
 
 
-def build_input(result, strategy="mobile"):
+def build_input(result, strategy="mobile", limit=MAX_INPUT_CHARS):
     """The compact JSON Gemini sees, and the refs an action may use: a dict
     of ref -> its risk ("legal", "ranking" or None).
 
     Nothing about the visitor and not the checked address: only the measured
     values. Trimmed to about MAX_INPUT_CHARS, dropping the least important
-    entries (notes, smaller wins) first.
+    entries (notes, smaller wins) first; limit is the length to trim to.
     """
     payload = {"device": strategy}
 
@@ -400,7 +400,7 @@ def build_input(result, strategy="mobile"):
         "privacyChecks",
     )
     text = _dump(payload)
-    while len(text) > MAX_INPUT_CHARS:
+    while len(text) > limit:
         for key in trim_order:
             if payload.get(key):
                 payload[key].pop()
