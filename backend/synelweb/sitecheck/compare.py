@@ -3,8 +3,10 @@
 Both sites are checked first, the usual way (each one is a normal check, in
 its cache). This reads the two results and asks Gemini where each one is
 better. Which site is technically ahead is not left to the model: it is
-worked out here from the measured values (verdict()), and the model is told
-the outcome so its text agrees with it.
+worked out here from everything measured (scorecard(): the Lighthouse
+scores, the SEO basics, privacy and legal pages, technical details and real
+visitors' data, weighted), and the model is told the outcome so its text
+agrees with it.
 
 Like the single summary, the model sees only measured values, never the
 addresses. Every failure raises GeminiError; the caller shows no comparison.
@@ -69,8 +71,11 @@ Input: JSON with the measured results of each site (the same format for \
 both: the four Lighthouse scores 0-100, loading metrics, problems with a \
 "status" fail/warn/info, "passedChecks" with what is done right, privacy \
 and legal pages, platform) and "outcome": which site is technically in \
-better shape, already decided from the measurements ("own", "competitor" \
-or "even"), with the average scores and the number of problems found.
+better shape ("own", "competitor" or "even"), already decided from all the \
+measurements: each area scored 0-100 ("lighthouse": the four scores, "seo": \
+the SEO basics, "privacy": privacy and legal pages, "tech": technical \
+details, "realUsers": real visitors' loading data), a weighted "total" \
+("areaWeights", in percent) and the number of problems found.
 
 Write in {language}. Plain everyday words; explain a technical term in a \
 few words the first time. In Hungarian address the reader informally \
@@ -80,8 +85,9 @@ few words the first time. In Hungarian address the reader informally \
 "summary": three short paragraphs separated by a blank line, 6-9 sentences \
 in all:
 1. The verdict: which site is technically in better shape, exactly as \
-"outcome" says (if "even", say they are close), with the most telling \
-numbers (scores, loading time in seconds, page weight).
+"outcome" says (if "even", say they are close). Say in a sentence that it \
+is based on everything measured, not only the speed scores, and give the \
+most telling numbers (the totals, loading time in seconds, page weight).
 2. Where each one is ahead, in concrete terms.
 3. What the owner should fix first to get or stay ahead of the competitor, \
 and what it brings: more visitors who stay, a better place in Google. If \
@@ -104,9 +110,55 @@ exist, and never mention fines for the competitor.\
 """
 
 
+# What the verdict is made of: each area scored 0-100, weighted. An area
+# that can't be scored on both sites (no real-user data, the page's HTML
+# couldn't be read) is left out for both, and the others share its weight.
+AREA_WEIGHTS = {
+    "lighthouse": 50,
+    "seo": 15,
+    "privacy": 15,
+    "tech": 10,
+    "realUsers": 10,
+}
+CHECK_POINTS = {"pass": 1.0, "warn": 0.5, "fail": 0.0}
+FIELD_POINTS = {"FAST": 1.0, "AVERAGE": 0.5, "SLOW": 0.0}
+
+
 def _average(scores):
     values = [scores.get(key) for key in SCORE_KEYS if isinstance(scores.get(key), (int, float))]
     return round(sum(values) / len(values), 1) if values else None
+
+
+def _check_score(items):
+    """0-100 from the checks that passed (warnings count half); notes don't count."""
+    points = [
+        CHECK_POINTS[item.get("status")]
+        for item in items or []
+        if isinstance(item, dict) and item.get("status") in CHECK_POINTS
+    ]
+    return round(100 * sum(points) / len(points), 1) if points else None
+
+
+def _field_score(field):
+    """0-100 from the real-user metrics (fast, average, slow)."""
+    points = [
+        FIELD_POINTS[metric.get("category")]
+        for metric in field or []
+        if isinstance(metric, dict) and metric.get("category") in FIELD_POINTS
+    ]
+    return round(100 * sum(points) / len(points), 1) if points else None
+
+
+def areas(result):
+    """Each area of one site scored 0-100, None where it couldn't be measured."""
+    seo = result.get("seo") or {}
+    return {
+        "lighthouse": _average(result.get("scores") or {}),
+        "seo": _check_score(seo.get("checks")),
+        "privacy": _check_score(seo.get("privacy")),
+        "tech": _check_score(result.get("tech")),
+        "realUsers": _field_score(result.get("field")),
+    }
 
 
 def _problems(result):
@@ -117,21 +169,39 @@ def _problems(result):
     return statuses.count("fail"), statuses.count("warn")
 
 
-def standing(result):
-    """What decides the verdict for one site: its average score and problems."""
-    fails, warnings = _problems(result)
-    return {"averageScore": _average(result.get("scores") or {}), "fails": fails, "warnings": warnings}
+def _total(scored, keys):
+    weight = sum(AREA_WEIGHTS[key] for key in keys)
+    if not weight:
+        return None
+    return round(sum(scored[key] * AREA_WEIGHTS[key] for key in keys) / weight, 1)
 
 
-def verdict(own, competitor):
-    """"own", "competitor" or "even": which site is technically in better shape.
+def scorecard(own, competitor):
+    """The verdict and what it is made of, for both sites.
 
-    The average of the four scores first; when they are within SCORE_MARGIN,
-    fewer serious problems (fails, then warnings) decide.
+    {"verdict": "own" | "competitor" | "even", "standing": {"own": {...},
+    "competitor": {...}}}, each side with its area scores, the weighted total
+    over the areas measured on both, and the problems found. The higher total
+    wins; within SCORE_MARGIN fewer problems (fails, then warnings) decide.
     """
-    a, b = standing(own), standing(competitor)
-    if a["averageScore"] is not None and b["averageScore"] is not None:
-        difference = a["averageScore"] - b["averageScore"]
+    sides = {"own": own, "competitor": competitor}
+    scored = {side: areas(result) for side, result in sides.items()}
+    common = [key for key in AREA_WEIGHTS if all(scored[side][key] is not None for side in sides)]
+    standing = {}
+    for side, result in sides.items():
+        fails, warnings = _problems(result)
+        standing[side] = {
+            "total": _total(scored[side], common),
+            "areas": scored[side],
+            "fails": fails,
+            "warnings": warnings,
+        }
+    return {"verdict": _decide(standing["own"], standing["competitor"]), "standing": standing, "compared": common}
+
+
+def _decide(a, b):
+    if a["total"] is not None and b["total"] is not None:
+        difference = a["total"] - b["total"]
         if abs(difference) >= SCORE_MARGIN:
             return "own" if difference > 0 else "competitor"
     for key in ("fails", "warnings"):
@@ -140,20 +210,26 @@ def verdict(own, competitor):
     return "even"
 
 
+def verdict(own, competitor):
+    """"own", "competitor" or "even": which site is technically in better shape."""
+    return scorecard(own, competitor)["verdict"]
+
+
 def build_input(own, competitor, strategy):
     """The JSON Gemini sees and the verdict it has to agree with."""
-    outcome = verdict(own, competitor)
+    card = scorecard(own, competitor)
     payload = {
         "device": strategy,
         "outcome": {
-            "better": outcome,
-            "own": standing(own),
-            "competitor": standing(competitor),
+            "better": card["verdict"],
+            "areaWeights": {key: AREA_WEIGHTS[key] for key in card["compared"]},
+            "own": card["standing"]["own"],
+            "competitor": card["standing"]["competitor"],
         },
         "ownSite": json.loads(_site(own, strategy)),
         "competitorSite": json.loads(_site(competitor, strategy)),
     }
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")), outcome
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")), card["verdict"]
 
 
 def _site(result, strategy):
