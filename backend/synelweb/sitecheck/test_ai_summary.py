@@ -149,6 +149,20 @@ class RiskTests(SimpleTestCase):
         self.assertEqual(refs["privacy.imprint"], "legal")
         self.assertIsNone(refs["seo.hreflang"])
 
+    def test_an_imprint_not_found_is_explained_carefully(self):
+        text, _refs = build_input(self.RESULT, "mobile")
+        note = {e["ref"]: e for e in json.loads(text)["privacyChecks"]}["privacy.imprint"]["riskNote"]
+        self.assertIn("may be somewhere else", note)
+        self.assertIn("easily, directly and permanently accessible", note)
+        self.assertIn("Ekertv", note)
+
+        # A linked imprint with missing details: only the law, no "not found".
+        linked = {"seo": {"privacy": [{"id": "imprint", "status": "warn", "data": {"problem": "missing", "missing": ["taxNumber"]}}]}}
+        text, _refs = build_input(linked, "mobile")
+        note = json.loads(text)["privacyChecks"][0]["riskNote"]
+        self.assertNotIn("may be somewhere else", note)
+        self.assertIn("Ekertv", note)
+
     def test_problems_with_a_risk_come_first_within_their_status(self):
         text, _refs = build_input(self.RESULT, "mobile")
         order = [e["ref"] for e in json.loads(text)["seoChecks"]]

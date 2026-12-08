@@ -152,13 +152,27 @@ RISKS = {
 }
 RISK_ORDER = ("legal", "ranking")
 
+# No imprint link and no company details on the page: the check can't be
+# sure there are none, but the law asks for them where visitors find them.
+IMPRINT_NOT_FOUND = (
+    "The check found neither a link to an imprint nor the company details (a tax or "
+    "registration number with an address or e-mail) on the page. They may be somewhere else on "
+    "the site, which can be enough, but the EU e-commerce rules require them to be easily, "
+    "directly and permanently accessible: if an automated check can't find them, visitors "
+    "probably can't either. A clearly labelled 'Impresszum' / 'Impressum' link in the footer "
+    "solves it. "
+)
 
-def risk_of(ref, status):
+
+def risk_of(ref, status, data=None):
     """("legal" | "ranking", note) for a problem, or None."""
     entry = RISKS.get(ref)
-    if entry and status in entry[1]:
-        return entry[0], entry[2]
-    return None
+    if not entry or status not in entry[1]:
+        return None
+    note = entry[2]
+    if ref == "privacy.imprint" and not (data or {}).get("problem"):
+        note = IMPRINT_NOT_FOUND + note
+    return entry[0], note
 
 RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -228,7 +242,9 @@ Risks: some problems carry "risk" and a "riskNote" with checked facts.
 - "legal": explain in plain words what is missing, that this is required \
 and that the authority can fine the business for it, using the facts in \
 riskNote (you may name the law or authority it names). Never give amounts \
-and never say a fine is certain ("can", "may"). Suggest having the final \
+and never say a fine is certain ("can", "may"). When the check did not \
+find something, say "we did not find it", not that it certainly does not \
+exist, and say where it should be easy to find. Suggest having the final \
 text checked by a lawyer or the accountant when it is about legal wording.
 - "ranking": explain how it hurts the place in Google or the clicks, as \
 riskNote describes it; do not overstate it (if riskNote says something is \
@@ -285,7 +301,7 @@ def _checks(prefix, items):
             "status": item.get("status"),
             "data": _short(item.get("data") or {}),
         }
-        risk = risk_of(entry["ref"], entry["status"])
+        risk = risk_of(entry["ref"], entry["status"], item.get("data"))
         if risk:
             entry["risk"], entry["riskNote"] = risk
         entries.append(entry)
