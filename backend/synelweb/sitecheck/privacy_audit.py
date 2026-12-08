@@ -9,6 +9,8 @@ terms), and the site says so.
 
 import re
 
+from .legal_pages import EMAIL, POSTAL_ADDRESS, TAX_NUMBER, page_text
+
 # (name, needles in the lowercased HTML, sets cookies?)
 TRACKERS = (
     ("Google Analytics", ("googletagmanager.com/gtag/js?id=g-", "google-analytics.com/analytics.js", "gtag('config', 'g-", 'gtag("config", "g-', 'gtag("config","g-', "gtag('config','g-", "google-analytics.com/ga.js"), True),
@@ -88,6 +90,27 @@ LEGAL_LINKS = {
     "terms": ("ászf", "aszf", "általános szerződési", "altalanos-szerzodesi", "terms", "agb", "felhasználási feltételek", "felhasznalasi-feltetelek", "geschäftsbedingungen"),
     "cookiePolicy": ("süti", "suti", "cookie-policy", "cookie policy", "cookie-szabályzat", "cookie tájékoztató", "cookie-richtlinie"),
 }
+# Company details shown on the page itself (often in the footer) instead of
+# on a separate imprint page: a tax or registration number, with an e-mail
+# or postal address beside it.
+COMPANY_NUMBER = re.compile(
+    r"\bcg\.?\s*\d{2}-\d{2}-\d{6}\b"  # Hungarian company register
+    r"|\bnyilvántartási szám"  # Hungarian sole trader
+    r"|\bcégjegyzékszám|\bcegjegyzekszam"
+    r"|\bhrb?\s?\d{3,6}\b|\bhandelsregister"  # Germany
+    r"|\bfn\s?\d{4,6}\s?[a-z]\b|\bfirmenbuch",  # Austria
+    re.I,
+)
+
+
+def company_details_on_page(html):
+    """Whether the page itself shows the provider's details (an imprint without a link)."""
+    text = page_text(html)
+    has_number = bool(TAX_NUMBER.search(text) or COMPANY_NUMBER.search(text))
+    has_contact = bool(EMAIL.search(text) or POSTAL_ADDRESS.search(text))
+    return has_number and has_contact
+
+
 SHOP_BUILDERS = {"Shopify", "UNAS", "Shoprenter", "PrestaShop", "Magento"}
 _LINK = re.compile(r"<a\b([^>]*)>(.*?)</a>", re.S | re.I)
 _HREF = re.compile(r"""href\s*=\s*["']([^"']*)["']""", re.I)
@@ -128,6 +151,16 @@ def legal_link_targets(html, scripts=""):
             None,
         )
     return targets
+
+
+def imprint_item(linked, html):
+    """The imprint check: a link to it, or the company details on the page."""
+    if linked:
+        return {"id": "imprint", "status": "pass", "data": {}}
+    if company_details_on_page(html):
+        return {"id": "imprint", "status": "pass", "data": {"onPage": True}}
+    # Neither: maybe somewhere we can't see, but not where visitors look.
+    return {"id": "imprint", "status": "warn", "data": {}}
 
 
 def privacy_audit(html, headers, platform, scripts=""):
@@ -191,7 +224,7 @@ def privacy_audit(html, headers, platform, scripts=""):
             },
         },
         {"id": "privacyPolicy", "status": "pass" if found["privacyPolicy"] else "fail", "data": {}},
-        {"id": "imprint", "status": "pass" if found["imprint"] else "warn", "data": {}},
+        imprint_item(found["imprint"], html),
         {
             "id": "terms",
             "status": "pass" if found["terms"] else ("warn" if is_shop else "info"),

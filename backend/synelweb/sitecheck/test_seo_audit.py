@@ -303,6 +303,24 @@ class PrivacyAuditTests(SimpleTestCase):
         shop = self.audit("<p>Bolt</p>", platform={"builder": "WordPress", "addons": ["WooCommerce"]})
         self.assertEqual(shop["terms"]["status"], "warn")
 
+    def test_company_details_in_the_footer_count_as_an_imprint(self):
+        for footer in (
+            "<footer>Minta Bt. · 9400 Sopron, Fő utca 1. · Adószám: 12345678-1-08 · info@minta.hu</footer>",
+            "<footer>Kovács Anna e.v., nyilvántartási szám: 54321 · kovacs@minta.hu</footer>",
+            "<footer>Muster GmbH, HRB 12345, Amtsgericht München · info@muster.de</footer>",
+            "<footer>Muster GmbH · FN 123456a · 1010 Wien</footer>",
+        ):
+            imprint = self.audit(footer)["imprint"]
+            self.assertEqual((imprint["status"], imprint["data"]), ("pass", {"onPage": True}), footer)
+
+    def test_a_number_alone_or_an_address_alone_is_not_an_imprint(self):
+        for footer in (
+            "<footer>Adószám: 12345678-1-08</footer>",
+            "<footer>9400 Sopron, Fő utca 1. · info@minta.hu</footer>",
+            "<script>var x = 'HRB 12345 info@muster.de';</script>",
+        ):
+            self.assertEqual(self.audit(footer)["imprint"]["status"], "warn", footer)
+
 
 class ScreenshotTests(SimpleTestCase):
     def test_keeps_valid_images_and_spreads_the_filmstrip(self):
