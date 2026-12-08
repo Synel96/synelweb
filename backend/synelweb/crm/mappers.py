@@ -19,6 +19,7 @@ from blog.admin import extract_public_id
 from blog.models import Article
 from certificates.models import Certificate
 from core.models import News, NewsParagraph, Package, Project, ProjectImage, Review
+from sitecheck.models import SiteCheck
 
 from .handlers import (
     MappedHandler,
@@ -578,6 +579,42 @@ class NewsHandler(MappedHandler):
             )
 
 
+# ─── site checks (read-only) ─────────────────────────────────────────────
+
+
+class SiteCheckHandler(MappedHandler):
+    """The free website checks visitors ran (sitecheck.SiteCheck): which sites
+    they looked at is a lead signal. Read-only: the CRM lists them and can turn
+    one into a company + deal; deleting removes the row."""
+
+    model = SiteCheck
+    prefix = "chk-"
+    # Only the recent ones: the table grows with every check.
+    LIMIT = 300
+
+    def queryset(self):
+        return SiteCheck.objects.order_by("-created_at")[: self.LIMIT]
+
+    def to_record(self, obj, extra):
+        host = (urlparse(obj.url).hostname or obj.url).removeprefix("www.")
+        return {
+            "url": obj.url,
+            "host": host,
+            "strategy": obj.strategy,
+            "language": obj.site_language,
+            "scores": {
+                "performance": obj.performance,
+                "accessibility": obj.accessibility,
+                "bestPractices": obj.best_practices,
+                "seo": obj.seo,
+            },
+            "checkedAt": iso(obj.created_at),
+        }
+
+    def apply(self, obj, record):
+        raise RecordError("A weboldal-ellenőrzések nem szerkeszthetők.")
+
+
 MAPPED = {
     "addon:packages:items": PackageHandler,
     "addon:portfolio:items": ProjectHandler,
@@ -585,4 +622,5 @@ MAPPED = {
     "addon:certificates:items": CertificateHandler,
     "addon:reviews:items": ReviewHandler,
     "addon:news:items": NewsHandler,
+    "addon:sitechecks:items": SiteCheckHandler,
 }
