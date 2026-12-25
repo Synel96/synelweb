@@ -164,7 +164,7 @@ class UploadTests(OrderTestCase):
         self.assertEqual((response.status_code, response.json()["code"]), (400, "too_many"))
         self.add("memory")
 
-    @override_settings(MERENGO_MAX_IMAGES=1, MERENGO_MAX_PLACE_IMAGES=0, MERENGO_MAX_AUDIOS=0)
+    @override_settings(MERENGO_MAX_IMAGES=1, MERENGO_MAX_PLACE_IMAGES=0, MERENGO_MAX_MODEL_IMAGES=1, MERENGO_MAX_AUDIOS=0)
     def test_removing_frees_a_place_but_not_forever(self):
         self.start()
         for _ in range(6):
@@ -283,7 +283,7 @@ class SubmitTests(OrderTestCase):
 
     def test_needs_a_memory_and_a_picture_of_every_place(self):
         self.start()
-        response = self.submit([{"id": self.add("model")["id"]}])
+        response = self.submit([{"id": self.add("audio")["id"]}])
         self.assertEqual((response.status_code, response.json()["code"]), (400, "no_memories"))
 
         order = self.start()
@@ -298,9 +298,30 @@ class SubmitTests(OrderTestCase):
         self.assertEqual(self.submit(files, place=False, places=two).status_code, 200)
         self.assertEqual([file.place for file in order.files.all()], [None, 2, 1])
 
+    def test_every_figure_needs_a_picture(self):
+        order = self.start()
+        memory, first, second = (self.add(kind)["id"] for kind in ("memory", "model", "model"))
+        figures = [
+            {"kind": "person", "name": "Anna", "about": "Göndör haj, piros kabát."},
+            {"kind": "pet", "name": "Bodri", "about": "Fehér mancsok, lógó fül."},
+        ]
+        for numbers in ((None, None), (1, 1), (1, 3)):
+            with self.subTest(numbers=numbers):
+                files = [{"id": memory}, {"id": first, "figure": numbers[0]}, {"id": second, "figure": numbers[1]}]
+                response = self.submit(files, figures=figures)
+                self.assertEqual((response.status_code, response.json()["code"]), (400, "no_figure_images"))
+        for wrong in ({"kind": "ufo"}, {"name": " "}, {"about": "rövid"}):
+            response = self.submit([{"id": memory}], figures=[{**figures[0], **wrong}])
+            self.assertIn("figures", response.json())
+        files = [{"id": memory}, {"id": first, "figure": 2, "note": ""}, {"id": second, "figure": 1, "note": ""}]
+        self.assertEqual(self.submit(files, figures=figures).status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual(order.figures, figures)
+        self.assertEqual([file.figure for file in order.files.filter(kind="model")], [2, 1])
+
     def test_every_picture_needs_a_note(self):
         order = self.start()
-        named, unnamed, song = self.add(), self.add("model"), self.add("audio")
+        named, unnamed, song = self.add(), self.add(), self.add("audio")
         files = [{"id": named["id"]}, {"id": unnamed["id"], "note": "  "}, {"id": song["id"], "note": ""}]
         response = self.submit(files)
         self.assertEqual(response.status_code, 400)
@@ -423,7 +444,11 @@ class AdminTests(OrderTestCase):
         self.item, _ = Order.start()
         self.item.name, self.item.status = "Teszt Elek", "new"
         self.item.places = [{"title": "Első randi", "story": "Egy <i>padon</i>\negy parkban"}]
+        self.item.figures = [{"kind": "pet", "name": "<u>Bodri", "about": "Fehér mancsok"}]
         self.item.save()
+        self.pet = OrderFile.objects.create(
+            order=self.item, kind="model", cloud_id="merengo/a/c", name="c.jpg", figure=1
+        )
         self.file = OrderFile.objects.create(
             order=self.item, kind="memory", cloud_id="merengo/a/b", name="<b>.jpg", format="jpg"
         )
@@ -434,6 +459,7 @@ class AdminTests(OrderTestCase):
         page = self.client.get(reverse("admin:merengo_order_change", args=[self.item.pk]), secure=True)
         self.assertContains(page, self.link)
         self.assertContains(page, "&lt;b&gt;.jpg")
+        self.assertContains(page, "(&lt;u&gt;Bodri, 0.0 MB)")
         self.assertContains(page, "<strong>Első randi</strong><br>Egy &lt;i&gt;padon&lt;/i&gt;<br>egy parkban")
 
     def test_file_opens_for_ten_minutes_and_only_for_the_permitted(self):
@@ -490,7 +516,10 @@ class NotificationTests(TestCase):
     def test_places_at_extra_cost(self):
         self.assertIn("További helyszínek: 1\n", summary(self.order))
         self.order.places = FORM["places"] * 4
-        self.assertIn("További helyszínek: 4 (ebből 2 felárral)\n", summary(self.order))
+        self.order.figures = [{"kind": "person"}] * 3 + [{"kind": "pet"}]
+        text = summary(self.order)
+        self.assertIn("További helyszínek: 4 (ebből 2 felárral)\n", text)
+        self.assertIn("Személyek: 3 (ebből 1 felárral)\nKisállatok: 1\n", text)
 
     def test_known_contact_is_reused(self):
         CrmRecord.objects.create(

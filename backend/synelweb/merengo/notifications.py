@@ -19,7 +19,7 @@ from crm.handlers import iso
 from crm.models import CrmLink, CrmRecord
 from crm.quotes import _new_id, _record, _split_name
 
-from .models import PLACES_INCLUDED
+from .models import FIGURES_INCLUDED, PLACES_INCLUDED
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +31,14 @@ def admin_url(order):
     return settings.MERENGO_ADMIN_URL.rstrip("/") + reverse("admin:merengo_order_change", args=[order.pk])
 
 
+def _counted(count, included):
+    extra = count - included
+    return f"{count} (ebből {extra} felárral)" if extra > 0 else str(count)
+
+
 def summary(order):
-    extra = len(order.places) - PLACES_INCLUDED
+    figures = Counter(figure["kind"] for figure in order.figures)
+    people, pets = (_counted(figures[kind], FIGURES_INCLUDED[kind]) for kind in ("person", "pet"))
     count = Counter(order.files.values_list("kind", flat=True))
     return "\n".join(
         [
@@ -42,7 +48,9 @@ def summary(order):
             f"Név: {order.name}",
             f"E-mail: {order.email}",
             f"Telefon: {order.phone or '-'}",
-            f"További helyszínek: {len(order.places)}" + (f" (ebből {extra} felárral)" if extra > 0 else ""),
+            f"További helyszínek: {_counted(len(order.places), PLACES_INCLUDED)}",
+            f"Személyek: {people}",
+            f"Kisállatok: {pets}",
             f"Fájlok: {count['memory']} emlékkép, {count['place']} kép a helyszínekről, "
             f"{count['model']} kép emberekről, állatokról, {count['audio']} zene",
             f"Referenciaként megmutatható: {'igen' if order.reference else 'nem'}",

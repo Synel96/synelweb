@@ -14,6 +14,7 @@ def _hash(token):
 TITLE_LENGTH = 40
 # Places beyond the main scene that the price includes; merengo.eu says the same.
 PLACES_INCLUDED = 2
+FIGURES_INCLUDED = {"person": 2, "pet": 1}
 
 
 class Order(models.Model):
@@ -66,6 +67,8 @@ class Order(models.Model):
     # The words that float above the main scene, as each place has its own.
     scene_title = models.CharField("Felirat a fő helyszín felett", max_length=TITLE_LENGTH, blank=True)
     places = models.JSONField("További helyszínek", default=list, blank=True)  # [{title, story}]
+    # Whom to build in 3D, if anyone: [{kind: person | pet, name, about}]
+    figures = models.JSONField("Emberek és kisállatok", default=list, blank=True)
     needed_by = models.DateField("Mikorra kell", null=True, blank=True)
     recipient = models.CharField("Kinek szól", max_length=200, blank=True)
     letter = models.TextField("A levél szövege", blank=True)
@@ -122,6 +125,8 @@ class OrderFile(models.Model):
     note = models.CharField("Megjegyzés", max_length=300, blank=True)
     # Which of the places of the order a picture of a place shows, from 1.
     place = models.PositiveSmallIntegerField("Helyszín", null=True, blank=True)
+    # Likewise, which of the figures.
+    figure = models.PositiveSmallIntegerField("Szereplő", null=True, blank=True)
     # Known once Cloudinary has confirmed the file, when the order is sent in.
     format = models.CharField("Formátum", max_length=10, blank=True)
     size = models.PositiveBigIntegerField("Méret", default=0)

@@ -1,9 +1,10 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import TITLE_LENGTH, Order, OrderFile
+from .models import FIGURES_INCLUDED, TITLE_LENGTH, Order, OrderFile
 
 MAX_PLACES = 5
+MAX_FIGURES = 6
 
 
 class FileRequestSerializer(serializers.Serializer):
@@ -16,11 +17,18 @@ class SentFileSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     note = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
     place = serializers.IntegerField(min_value=1, max_value=MAX_PLACES, required=False, allow_null=True)
+    figure = serializers.IntegerField(min_value=1, max_value=MAX_FIGURES, required=False, allow_null=True)
 
 
 class PlaceSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=TITLE_LENGTH)
     story = serializers.CharField(min_length=10, max_length=5_000)
+
+
+class FigureSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=list(FIGURES_INCLUDED))
+    name = serializers.CharField(max_length=80)
+    about = serializers.CharField(min_length=10, max_length=2_000)
 
 
 class SubmitSerializer(serializers.ModelSerializer):
@@ -30,6 +38,7 @@ class SubmitSerializer(serializers.ModelSerializer):
     )
     sceneTitle = serializers.CharField(source="scene_title", max_length=TITLE_LENGTH)
     places = PlaceSerializer(many=True, allow_empty=False, max_length=MAX_PLACES)
+    figures = FigureSerializer(many=True, required=False, max_length=MAX_FIGURES)
     files = SentFileSerializer(many=True, allow_empty=False, max_length=200)
 
     class Meta:
@@ -43,6 +52,7 @@ class SubmitSerializer(serializers.ModelSerializer):
             "sceneIdea",
             "sceneTitle",
             "places",
+            "figures",
             "neededBy",
             "recipient",
             "letter",

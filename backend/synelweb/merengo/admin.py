@@ -21,7 +21,7 @@ class OrderAdmin(admin.ModelAdmin):
         (None, {"fields": ("status", "occasion", "needed_by", "recipient")}),
         ("Kapcsolat", {"fields": ("name", "email", "phone")}),
         ("Fő helyszín", {"fields": ("scene", "scene_idea", "scene_title")}),
-        ("Az emlék", {"fields": ("places_list", "letter", "files_list")}),
+        ("Az emlék", {"fields": ("places_list", "figures_list", "letter", "files_list")}),
         (
             "Adatkezelés",
             {"fields": ("consent", "reference", "submitted_at", "finished_at", "files_deleted_at")},
@@ -44,6 +44,24 @@ class OrderAdmin(admin.ModelAdmin):
         rows = [(place["title"], linebreaksbr(place["story"], autoescape=True)) for place in obj.places]
         return format_html("<ol>{}</ol>", format_html_join("", "<li><strong>{}</strong><br>{}</li>", rows))
 
+    @admin.display(description="Emberek és kisállatok")
+    def figures_list(self, obj):
+        kinds = {"person": "személy", "pet": "kisállat"}
+        rows = [
+            (figure["name"], kinds[figure["kind"]], linebreaksbr(figure["about"], autoescape=True))
+            for figure in obj.figures
+        ]
+        return format_html(
+            "<ol>{}</ol>", format_html_join("", "<li><strong>{}</strong> ({})<br>{}</li>", rows)
+        )
+
+    def belongs_to(self, obj, file):
+        if file.place:
+            return f"{file.place}. helyszín"
+        if file.figure and file.figure <= len(obj.figures):
+            return obj.figures[file.figure - 1]["name"]
+        return file.get_kind_display()
+
     @admin.display(description="Fájlok")
     def files_list(self, obj):
         if obj.files_deleted_at:
@@ -52,7 +70,7 @@ class OrderAdmin(admin.ModelAdmin):
             (
                 reverse("admin:merengo_file", args=[file.pk]),
                 file.name,
-                f"{file.place}. helyszín" if file.place else file.get_kind_display(),
+                self.belongs_to(obj, file),
                 f"{file.size / 1024 / 1024:.1f}",
                 file.note,
             )

@@ -13,17 +13,19 @@ Külön app: a Synelweb többi részéből csak a CRM-et és a Cloudinary-fióko
    `memory`: emlékkép a fő helyszínre, `place`: kép az
    egyik további helyszínről, `model`: kép emberről vagy állatról, akiből 3D modell készül.
    `POST orders/<id>/files/<n>/remove/` törli.
-3. `POST orders/<id>/submit/` – az űrlap és a fájlok (`files: [{ id, note, place }]`).
+3. `POST orders/<id>/submit/` – az űrlap és a fájlok (`files: [{ id, note, place, figure }]`).
    `scene`: a fő helyszín, a merengo.eu mintáinak azonosítója vagy `egyedi`; az
    utóbbihoz `sceneIdea` is kell. `sceneTitle`: a felirat fölötte. `places`: 1–5
    további helyszín (`[{ title, story }]`), a `title` a felirat. `reference`: megmutatható-e
    referenciaként (nem kötelező). Kell legalább egy
    emlékkép, és minden további helyszínhez egy `place` kép, a helyszín sorszámával
-   (`place`, 1-től). Az emlékképekhez és a `model` képekhez kötelező a `note` (ki vagy mi van rajta). A
+   (`place`, 1-től). `figures`: 0–6 személy vagy kisállat, akiből modell készül
+   (`[{ kind: person | pet, name, about }]`), mindegyikhez kell `model` kép, a sorszámával
+   (`figure`). Az emlékképekhez kötelező a `note` (ki vagy mi van rajta). A
    szerver ekkor kérdezi le a Cloudinarytól, mi érkezett meg valójában.
 
 Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,
-`no_place_images`, `notes_missing`,
+`no_place_images`, `no_figure_images`, `notes_missing`,
 `already_sent`, `expired`, `unavailable`.
 
 ## Adatvédelem
@@ -38,7 +40,7 @@ Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,
 
 ## Beállítások (mind elhagyható)
 
-`MERENGO_ORIGINS`, `MERENGO_ADMIN_URL`, `MERENGO_MAX_IMAGES`, `MERENGO_MAX_PLACE_IMAGES`, `MERENGO_MAX_AUDIOS`,
+`MERENGO_ORIGINS`, `MERENGO_ADMIN_URL`, `MERENGO_MAX_IMAGES`, `MERENGO_MAX_PLACE_IMAGES`, `MERENGO_MAX_MODEL_IMAGES`, `MERENGO_MAX_AUDIOS`,
 `MERENGO_MAX_IMAGE_MB`, `MERENGO_MAX_AUDIO_MB`, `MERENGO_DRAFT_DAYS`,
 `MERENGO_KEEP_DAYS`, `MERENGO_FORGET_DAYS`, `MERENGO_ORDER_RATE`, `MERENGO_ORDER_GLOBAL_RATE`
 
