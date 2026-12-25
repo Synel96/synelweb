@@ -15,6 +15,7 @@ class FileRequestSerializer(serializers.Serializer):
 class SentFileSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     note = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+    place = serializers.IntegerField(min_value=1, max_value=MAX_PLACES, required=False, allow_null=True)
 
 
 class PlaceSerializer(serializers.Serializer):

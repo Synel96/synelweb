@@ -17,10 +17,11 @@ FOLDER = "merengo"
 TYPE = "authenticated"
 LINK_SECONDS = 600
 # Cloudinary keeps sound among the videos.
-RESOURCE_TYPES = {"memory": "image", "model": "image", "audio": "video"}
+RESOURCE_TYPES = {"memory": "image", "place": "image", "model": "image", "audio": "video"}
 IMAGE_FORMATS = "jpg,jpeg,png,webp,avif,heic,heif"
 FORMATS = {
     "memory": IMAGE_FORMATS,
+    "place": IMAGE_FORMATS,
     "model": IMAGE_FORMATS,
     "audio": "mp3,m4a,aac,wav,ogg,flac",
 }

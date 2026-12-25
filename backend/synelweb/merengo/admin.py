@@ -52,7 +52,7 @@ class OrderAdmin(admin.ModelAdmin):
             (
                 reverse("admin:merengo_file", args=[file.pk]),
                 file.name,
-                file.get_kind_display(),
+                f"{file.place}. helyszín" if file.place else file.get_kind_display(),
                 f"{file.size / 1024 / 1024:.1f}",
                 file.note,
             )

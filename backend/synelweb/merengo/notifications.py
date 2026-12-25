@@ -19,6 +19,8 @@ from crm.handlers import iso
 from crm.models import CrmLink, CrmRecord
 from crm.quotes import _new_id, _record, _split_name
 
+from .models import PLACES_INCLUDED
+
 logger = logging.getLogger(__name__)
 
 LINK_COLLECTION = "merengo-orders"
@@ -30,6 +32,7 @@ def admin_url(order):
 
 
 def summary(order):
+    extra = len(order.places) - PLACES_INCLUDED
     count = Counter(order.files.values_list("kind", flat=True))
     return "\n".join(
         [
@@ -39,8 +42,9 @@ def summary(order):
             f"Név: {order.name}",
             f"E-mail: {order.email}",
             f"Telefon: {order.phone or '-'}",
-            f"További helyszínek: {len(order.places)}",
-            f"Fájlok: {count['memory']} emlékkép, {count['model']} kép a modellekhez, {count['audio']} zene",
+            f"További helyszínek: {len(order.places)}" + (f" (ebből {extra} felárral)" if extra > 0 else ""),
+            f"Fájlok: {count['memory']} emlékkép, {count['place']} kép a helyszínekről, "
+            f"{count['model']} kép emberekről, állatokról, {count['audio']} zene",
             f"Referenciaként megmutatható: {'igen' if order.reference else 'nem'}",
             "",
             f"A feliratok, a történetek, a levél és a fájlok: {admin_url(order)}",

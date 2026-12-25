@@ -45,6 +45,8 @@ def max_bytes(kind):
 
 
 def max_files(kind):
+    if kind == OrderFile.Kind.PLACE:
+        return settings.MERENGO_MAX_PLACE_IMAGES
     return settings.MERENGO_MAX_IMAGES if kind in OrderFile.IMAGES else settings.MERENGO_MAX_AUDIOS
 
 
@@ -155,10 +157,14 @@ class OrderSubmitView(PublicView):
 
         serializer = SubmitSerializer(order, data=request.data)
         serializer.is_valid(raise_exception=True)
-        notes = {item["id"]: item["note"] for item in serializer.validated_data.pop("files")}
+        sent = serializer.validated_data.pop("files")
+        notes = {item["id"]: item["note"] for item in sent}
+        places = {item["id"]: item.get("place") for item in sent}
 
-        # Only the customer can tell who and what is in the pictures.
-        images = order.files.filter(kind__in=OrderFile.IMAGES, pk__in=notes)
+        # Only the customer can tell who and what is in the pictures; those of a
+        # place say so by belonging to it.
+        named = (OrderFile.Kind.MEMORY, OrderFile.Kind.MODEL)
+        images = order.files.filter(kind__in=named, pk__in=notes)
         unnamed = [file.pk for file in images if not notes[file.pk].strip()]
         if unnamed:
             return Refused("notes_missing", files=unnamed)
@@ -181,16 +187,20 @@ class OrderSubmitView(PublicView):
                 remove(file)
             else:
                 file.note, file.format, file.size = notes[file.pk], found["format"], found["bytes"]
+                file.place = places[file.pk] if file.kind == OrderFile.Kind.PLACE else None
                 kept.append(file)
         if missing:
             return Refused("files_missing", files=missing)
         if too_large:
             return Refused("too_large", files=too_large)
-        for kind, code in ((OrderFile.Kind.MEMORY, "no_memories"), (OrderFile.Kind.MODEL, "no_models")):
-            if not any(file.kind == kind for file in kept):
-                return Refused(code)
+        if not any(file.kind == OrderFile.Kind.MEMORY for file in kept):
+            return Refused("no_memories")
+        # Every place is built from its pictures.
+        count = len(serializer.validated_data["places"])
+        if {file.place for file in kept if file.kind == OrderFile.Kind.PLACE} != set(range(1, count + 1)):
+            return Refused("no_place_images")
 
-        OrderFile.objects.bulk_update(kept, ["note", "format", "size"])
+        OrderFile.objects.bulk_update(kept, ["note", "place", "format", "size"])
         serializer.save(status=Order.Status.NEW, submitted_at=timezone.now())
         transaction.on_commit(lambda: announce(order))
         return None

@@ -12,6 +12,8 @@ def _hash(token):
 
 
 TITLE_LENGTH = 40
+# Places beyond the main scene that the price includes; merengo.eu says the same.
+PLACES_INCLUDED = 2
 
 
 class Order(models.Model):
@@ -107,16 +109,19 @@ class OrderFile(models.Model):
 
     class Kind(models.TextChoices):
         MEMORY = "memory", "Emlékkép a fő helyszínre"
-        MODEL = "model", "Kép a 3D modellekhez"
+        PLACE = "place", "Kép egy helyszínről"
+        MODEL = "model", "Kép emberről, állatról"
         AUDIO = "audio", "Zene"
 
-    IMAGES = (Kind.MEMORY, Kind.MODEL)
+    IMAGES = (Kind.MEMORY, Kind.PLACE, Kind.MODEL)
 
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="files")
     kind = models.CharField("Típus", max_length=6, choices=Kind.choices)
     cloud_id = models.CharField(max_length=200, unique=True, editable=False)
     name = models.CharField("Fájlnév", max_length=200)
     note = models.CharField("Megjegyzés", max_length=300, blank=True)
+    # Which of the places of the order a picture of a place shows, from 1.
+    place = models.PositiveSmallIntegerField("Helyszín", null=True, blank=True)
     # Known once Cloudinary has confirmed the file, when the order is sent in.
     format = models.CharField("Formátum", max_length=10, blank=True)
     size = models.PositiveBigIntegerField("Méret", default=0)

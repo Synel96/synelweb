@@ -14,7 +14,7 @@ from crm.models import CrmRecord
 
 from . import cleanup, storage
 from .models import Order, OrderFile
-from .notifications import announce
+from .notifications import announce, summary
 
 URL = "/api/merengo/orders/"
 ORIGIN = "https://merengo.eu"
@@ -82,15 +82,15 @@ class OrderTestCase(APITestCase):
             )
         return body
 
-    def model(self):
+    def place(self):
         order = Order.objects.get(public_id=self.url.split("/")[-2])
-        there = order.files.filter(kind="model").first()
-        return {"id": there.pk if there else self.add("model")["id"]}
+        there = order.files.filter(kind="place").first()
+        return {"id": there.pk if there else self.add("place")["id"], "place": 1, "note": ""}
 
-    def submit(self, files, model=True, **changes):
-        """Sends the order in; with a picture for the 3D models unless told otherwise."""
-        if model and files:
-            files = [self.model(), *files]
+    def submit(self, files, place=True, **changes):
+        """Sends the order in; with a picture of the place unless told otherwise."""
+        if place and files:
+            files = [self.place(), *files]
         files = [{"note": "Mi ketten", **file} for file in files]
         payload = {**FORM, "token": self.token, "files": files, **changes}
         with self.captureOnCommitCallbacks(execute=True):
@@ -164,7 +164,7 @@ class UploadTests(OrderTestCase):
         self.assertEqual((response.status_code, response.json()["code"]), (400, "too_many"))
         self.add("memory")
 
-    @override_settings(MERENGO_MAX_IMAGES=1, MERENGO_MAX_AUDIOS=0)
+    @override_settings(MERENGO_MAX_IMAGES=1, MERENGO_MAX_PLACE_IMAGES=0, MERENGO_MAX_AUDIOS=0)
     def test_removing_frees_a_place_but_not_forever(self):
         self.start()
         for _ in range(6):
@@ -281,15 +281,22 @@ class SubmitTests(OrderTestCase):
         order.refresh_from_db()
         self.assertEqual(order.status, "draft")
 
-    def test_needs_both_kinds_of_pictures(self):
+    def test_needs_a_memory_and_a_picture_of_every_place(self):
         self.start()
-        song, model = self.add("audio")["id"], self.add("model")["id"]
-        response = self.submit([{"id": song}, {"id": model}], model=False)
+        response = self.submit([{"id": self.add("model")["id"]}])
         self.assertEqual((response.status_code, response.json()["code"]), (400, "no_memories"))
-        self.start()
-        memory = self.add("memory")["id"]
-        response = self.submit([{"id": memory}], model=False)
-        self.assertEqual((response.status_code, response.json()["code"]), (400, "no_models"))
+
+        order = self.start()
+        memory, first, second = (self.add(kind)["id"] for kind in ("memory", "place", "place"))
+        two = FORM["places"] * 2
+        for places in ((None, None), (1, 1), (2, 2), (1, 3)):
+            with self.subTest(places=places):
+                files = [{"id": memory}, {"id": first, "place": places[0]}, {"id": second, "place": places[1]}]
+                response = self.submit(files, place=False, places=two)
+                self.assertEqual((response.status_code, response.json()["code"]), (400, "no_place_images"))
+        files = [{"id": memory, "place": 1}, {"id": first, "place": 2}, {"id": second, "place": 1}]
+        self.assertEqual(self.submit(files, place=False, places=two).status_code, 200)
+        self.assertEqual([file.place for file in order.files.all()], [None, 2, 1])
 
     def test_every_picture_needs_a_note(self):
         order = self.start()
@@ -298,7 +305,7 @@ class SubmitTests(OrderTestCase):
         response = self.submit(files)
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {"code": "notes_missing", "files": [unnamed["id"]]})
-        self.assertEqual(order.files.count(), 3)
+        self.assertEqual(order.files.count(), 4)  # with the one of the place
         files[1]["note"] = "Anna és Bence"
         self.assertEqual(self.submit(files).status_code, 200)
 
@@ -479,6 +486,11 @@ class NotificationTests(TestCase):
             self.assertNotIn(FORM["places"][0]["story"], text)
             self.assertNotIn(FORM["sceneTitle"], text)
             self.assertNotIn(FORM["letter"], text)
+
+    def test_places_at_extra_cost(self):
+        self.assertIn("További helyszínek: 1\n", summary(self.order))
+        self.order.places = FORM["places"] * 4
+        self.assertIn("További helyszínek: 4 (ebből 2 felárral)\n", summary(self.order))
 
     def test_known_contact_is_reused(self):
         CrmRecord.objects.create(
