@@ -123,7 +123,8 @@ class OrderFile(models.Model):
     cloud_id = models.CharField(max_length=200, unique=True, editable=False)
     name = models.CharField("Fájlnév", max_length=200)
     note = models.CharField("Megjegyzés", max_length=300, blank=True)
-    # Which of the places of the order a picture of a place shows, from 1.
+    # Which of the places of the order it belongs to, from 1. Music without one is
+    # for the main scene.
     place = models.PositiveSmallIntegerField("Helyszín", null=True, blank=True)
     # Likewise, which of the figures.
     figure = models.PositiveSmallIntegerField("Szereplő", null=True, blank=True)

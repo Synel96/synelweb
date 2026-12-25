@@ -21,7 +21,8 @@ Külön app: a Synelweb többi részéből csak a CRM-et és a Cloudinary-fióko
    emlékkép, és minden további helyszínhez egy `place` kép, a helyszín sorszámával
    (`place`, 1-től). `figures`: 0–6 személy vagy kisállat, akiből modell készül
    (`[{ kind: person | pet, name, about }]`), mindegyikhez kell `model` kép, a sorszámával
-   (`figure`). Az emlékképekhez kötelező a `note` (ki vagy mi van rajta). A
+   (`figure`). A zene (`audio`) a `place`
+   helyszíné, e nélkül a fő helyszíné. Az emlékképekhez kötelező a `note` (ki vagy mi van rajta). A
    szerver ekkor kérdezi le a Cloudinarytól, mi érkezett meg valójában.
 
 Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,

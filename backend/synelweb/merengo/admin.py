@@ -56,8 +56,11 @@ class OrderAdmin(admin.ModelAdmin):
         )
 
     def belongs_to(self, obj, file):
+        place = f"{file.place}. helyszín" if file.place else "fő helyszín"
+        if file.kind == OrderFile.Kind.AUDIO:
+            return f"Zene, {place}"
         if file.place:
-            return f"{file.place}. helyszín"
+            return place
         if file.figure and file.figure <= len(obj.figures):
             return obj.figures[file.figure - 1]["name"]
         return file.get_kind_display()

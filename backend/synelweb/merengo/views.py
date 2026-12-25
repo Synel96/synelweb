@@ -188,7 +188,7 @@ class OrderSubmitView(PublicView):
                 remove(file)
             else:
                 file.note, file.format, file.size = notes[file.pk], found["format"], found["bytes"]
-                if file.kind == OrderFile.Kind.PLACE:
+                if file.kind in (OrderFile.Kind.PLACE, OrderFile.Kind.AUDIO):
                     file.place = belongs[file.pk].get("place")
                 elif file.kind == OrderFile.Kind.MODEL:
                     file.figure = belongs[file.pk].get("figure")

@@ -285,7 +285,7 @@ MERENGO_ADMIN_URL = os.getenv("MERENGO_ADMIN_URL", "https://api.synelweb.hu")
 MERENGO_MAX_IMAGES = int(os.getenv("MERENGO_MAX_IMAGES", "20"))
 MERENGO_MAX_PLACE_IMAGES = int(os.getenv("MERENGO_MAX_PLACE_IMAGES", "50"))  # of all places
 MERENGO_MAX_MODEL_IMAGES = int(os.getenv("MERENGO_MAX_MODEL_IMAGES", "50"))  # of all figures
-MERENGO_MAX_AUDIOS = int(os.getenv("MERENGO_MAX_AUDIOS", "5"))
+MERENGO_MAX_AUDIOS = int(os.getenv("MERENGO_MAX_AUDIOS", "6"))
 MERENGO_MAX_IMAGE_MB = int(os.getenv("MERENGO_MAX_IMAGE_MB", "10"))
 MERENGO_MAX_AUDIO_MB = int(os.getenv("MERENGO_MAX_AUDIO_MB", "20"))
 # Days until an unsent order expires, and until a finished one loses its files

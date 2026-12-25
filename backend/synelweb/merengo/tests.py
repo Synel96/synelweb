@@ -158,7 +158,7 @@ class UploadTests(OrderTestCase):
         file = {"token": self.token, "kind": "audio", "name": "a.mp3", "size": 21 * MB}
         response = self.post(f"{self.url}files/", file)
         self.assertEqual((response.status_code, response.json()["code"]), (400, "too_large"))
-        for _ in range(5):
+        for _ in range(6):
             self.add("audio")
         response = self.post(f"{self.url}files/", {**file, "size": 1})
         self.assertEqual((response.status_code, response.json()["code"]), (400, "too_many"))
@@ -297,6 +297,13 @@ class SubmitTests(OrderTestCase):
         files = [{"id": memory, "place": 1}, {"id": first, "place": 2}, {"id": second, "place": 1}]
         self.assertEqual(self.submit(files, place=False, places=two).status_code, 200)
         self.assertEqual([file.place for file in order.files.all()], [None, 2, 1])
+
+    def test_music_belongs_to_a_place_or_the_main_scene(self):
+        order = self.start()
+        memory, main, first = self.add(), self.add("audio"), self.add("audio")
+        files = [{"id": memory["id"]}, {"id": main["id"]}, {"id": first["id"], "place": 1}]
+        self.assertEqual(self.submit(files).status_code, 200)
+        self.assertEqual([file.place for file in order.files.filter(kind="audio")], [None, 1])
 
     def test_every_figure_needs_a_picture(self):
         order = self.start()
@@ -449,6 +456,10 @@ class AdminTests(OrderTestCase):
         self.pet = OrderFile.objects.create(
             order=self.item, kind="model", cloud_id="merengo/a/c", name="c.jpg", figure=1
         )
+        for place in (None, 1):
+            OrderFile.objects.create(
+                order=self.item, kind="audio", cloud_id=f"merengo/a/z{place}", name="z.mp3", place=place
+            )
         self.file = OrderFile.objects.create(
             order=self.item, kind="memory", cloud_id="merengo/a/b", name="<b>.jpg", format="jpg"
         )
@@ -460,6 +471,8 @@ class AdminTests(OrderTestCase):
         self.assertContains(page, self.link)
         self.assertContains(page, "&lt;b&gt;.jpg")
         self.assertContains(page, "(&lt;u&gt;Bodri, 0.0 MB)")
+        self.assertContains(page, "(Zene, fő helyszín, 0.0 MB)")
+        self.assertContains(page, "(Zene, 1. helyszín, 0.0 MB)")
         self.assertContains(page, "<strong>Első randi</strong><br>Egy &lt;i&gt;padon&lt;/i&gt;<br>egy parkban")
 
     def test_file_opens_for_ten_minutes_and_only_for_the_permitted(self):
