@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
 from cloudinary import CloudinaryResource
+from django.conf import settings
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.text import slugify
@@ -19,6 +20,7 @@ from blog.admin import extract_public_id
 from blog.models import Article
 from certificates.models import Certificate
 from core.models import News, NewsParagraph, Package, Project, ProjectImage, Review
+from merengo.models import Order
 from sitecheck.models import SiteCheck
 
 from .handlers import (
@@ -34,6 +36,7 @@ from .handlers import (
     string_list,
     text,
 )
+from .models import CrmLink
 
 LANGS = ("hu", "en", "de")
 
@@ -615,6 +618,76 @@ class SiteCheckHandler(MappedHandler):
         raise RecordError("A weboldal-ellenőrzések nem szerkeszthetők.")
 
 
+# ─── orders from merengo.eu ──────────────────────────────────────────────
+
+
+class MerengoOrderHandler(MappedHandler):
+    """The orders sent in at merengo.eu (merengo.Order). Only the status can be
+    changed here: the rest is what the customer wrote. Deleting one also deletes
+    files at Cloudinary, so that stays in the admin."""
+
+    model = Order
+    prefix = "mo-"
+    extra_keys = ()
+
+    def queryset(self):
+        return Order.objects.exclude(status=Order.Status.DRAFT).prefetch_related("files")
+
+    def deals(self):
+        if not hasattr(self, "_deals"):
+            links = CrmLink.objects.filter(collection="merengo-orders")
+            self._deals = dict(links.values_list("object_id", "record_id"))
+        return self._deals
+
+    def to_record(self, obj, extra):
+        return {
+            "name": obj.name,
+            "email": obj.email,
+            "phone": obj.phone,
+            "status": obj.status,
+            "occasion": obj.get_occasion_display(),
+            "neededBy": obj.needed_by.isoformat() if obj.needed_by else None,
+            "recipient": obj.recipient,
+            "scene": obj.get_scene_display(),
+            "sceneIdea": obj.scene_idea,
+            "sceneTitle": obj.scene_title,
+            "places": obj.places,
+            "figures": obj.figures,
+            "extras": obj.extras(),
+            "letter": obj.letter,
+            "card": obj.get_card_display(),
+            "reference": obj.reference,
+            "submittedAt": iso(obj.submitted_at),
+            "finishedAt": iso(obj.finished_at),
+            "filesDeletedAt": iso(obj.files_deleted_at),
+            "keepDays": settings.MERENGO_KEEP_DAYS,
+            "dealId": self.deals().get(obj.pk),
+            "files": [
+                {
+                    "id": file.pk,
+                    "kind": file.kind,
+                    "name": file.name,
+                    "note": file.note,
+                    "place": file.place,
+                    "figure": file.figure,
+                    "size": file.size,
+                }
+                for file in obj.files.all()
+            ],
+        }
+
+    def apply(self, obj, record):
+        if obj.pk is None:
+            raise RecordError("Rendelés csak a merengo.eu oldalon adható le.")
+        obj.status = choice(
+            record, "status", [c for c in Order.Status.choices if c[0] != Order.Status.DRAFT], label="Állapot"
+        )
+        obj.save(update_fields=["status", "finished_at"])
+
+    def delete(self, record_id):
+        raise RecordError("Rendelést csak az adminban lehet törölni, a fájljaival együtt.")
+
+
 MAPPED = {
     "addon:packages:items": PackageHandler,
     "addon:portfolio:items": ProjectHandler,
@@ -623,4 +696,5 @@ MAPPED = {
     "addon:reviews:items": ReviewHandler,
     "addon:news:items": NewsHandler,
     "addon:sitechecks:items": SiteCheckHandler,
+    "addon:merengo:orders": MerengoOrderHandler,
 }

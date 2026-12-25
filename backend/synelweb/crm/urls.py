@@ -1,5 +1,7 @@
 from django.urls import path
 
+from merengo.crm import FileLinkView, FilePreviewView
+
 from .audit import LogView
 from .team import TeamView
 from .users import InviteAcceptView, InviteCreateView, InviteDeleteView, UsersView, UserUpdateView
@@ -32,4 +34,6 @@ urlpatterns = [
     path("push/", PushView.as_view(), name="crm-push"),
     path("push/test/", PushTestView.as_view(), name="crm-push-test"),
     path("media/document-url/", DocumentUrlView.as_view(), name="crm-document-url"),
+    path("merengo/files/<int:pk>/link/", FileLinkView.as_view(), name="crm-merengo-link"),
+    path("merengo/files/<int:pk>/preview/", FilePreviewView.as_view(), name="crm-merengo-preview"),
 ]

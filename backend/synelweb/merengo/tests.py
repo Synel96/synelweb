@@ -27,6 +27,7 @@ FORM = {
     "phone": "",
     "occasion": "valentin",
     "scene": "rozsakert",
+    "card": "hazassag",
     "sceneIdea": "",
     "sceneTitle": "Te és én",
     "places": [{"title": "Első randi", "story": "Egy tóparton, egy esős délutánon."}],
@@ -227,6 +228,7 @@ class SubmitTests(OrderTestCase):
             {"email": "nem-email"},
             {"occasion": "nincs-ilyen"},
             {"scene": ""},
+            {"card": "ufo"},
             {"sceneIdea": "rövid", "scene": "egyedi"},
             {"sceneTitle": " "},
             {"sceneTitle": "a" * 41},
@@ -498,7 +500,7 @@ class AdminTests(OrderTestCase):
 class NotificationTests(TestCase):
     def setUp(self):
         self.order, _ = Order.start()
-        for name in ("name", "email", "occasion", "scene", "places", "letter"):
+        for name in ("name", "email", "occasion", "scene", "card", "places", "letter"):
             setattr(self.order, name, FORM[name])
         self.order.scene_title = FORM["sceneTitle"]
         self.order.status, self.order.submitted_at = "new", timezone.now()
@@ -514,8 +516,10 @@ class NotificationTests(TestCase):
         self.assertEqual(deal.data["title"], "Merengő – Valentin-nap – Teszt Elek")
         self.assertEqual(deal.data["contactId"], contact.record_id)
         self.assertEqual(contact.data["tags"], ["Merengő"])
-        self.assertIn(f"/admin/merengo/order/{self.order.pk}/change/", activity.data["body"])
+        self.assertIn(f"/merengo?id=mo-{self.order.pk}", activity.data["body"])
+        self.assertEqual(send.call_args.args[0]["url"], f"/merengo?id=mo-{self.order.pk}")
         self.assertIn("Fő helyszín: Rózsakert", activity.data["body"])
+        self.assertIn("QR-kártya: Házassági évforduló", activity.data["body"])
         self.assertIn("Referenciaként megmutatható: nem", activity.data["body"])
         send.assert_called_once()
         self.assertEqual(send.call_args.args[0]["title"], "Új Merengő-rendelés")

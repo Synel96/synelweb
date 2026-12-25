@@ -1,7 +1,7 @@
 """Tells about a new order: a deal in the CRM, a push notification, an e-mail.
 
 The customers' stories and files stay out of all three; they only link to the
-order in the admin. Nothing here can fail the order itself.
+order in the CRM. Nothing here can fail the order itself.
 """
 
 import logging
@@ -12,7 +12,6 @@ from collections import Counter
 from django.conf import settings
 from django.core.mail import EmailMessage
 from django.db import transaction
-from django.urls import reverse
 
 from crm import push
 from crm.handlers import iso
@@ -27,8 +26,12 @@ LINK_COLLECTION = "merengo-orders"
 TAG = "Merengő"
 
 
-def admin_url(order):
-    return settings.MERENGO_ADMIN_URL.rstrip("/") + reverse("admin:merengo_order_change", args=[order.pk])
+def crm_path(order):
+    return f"/merengo?id=mo-{order.pk}"
+
+
+def crm_url(order):
+    return (settings.CRM_ORIGINS or ["https://app.synelweb.hu"])[0].rstrip("/") + crm_path(order)
 
 
 def _counted(count, included):
@@ -53,9 +56,10 @@ def summary(order):
             f"Kisállatok: {pets}",
             f"Fájlok: {count['memory']} emlékkép, {count['place']} kép a helyszínekről, "
             f"{count['model']} kép emberekről, állatokról, {count['audio']} zene",
+            f"QR-kártya: {order.get_card_display() or '-'}",
             f"Referenciaként megmutatható: {'igen' if order.reference else 'nem'}",
             "",
-            f"A feliratok, a történetek, a levél és a fájlok: {admin_url(order)}",
+            f"A feliratok, a történetek, a levél és a fájlok: {crm_url(order)}",
         ]
     )
 
@@ -123,11 +127,11 @@ def add_to_crm(order):
     return deal_id
 
 
-def _send_push(order, deal_id):
+def _send_push(order):
     payload = {
         "title": "Új Merengő-rendelés",
         "body": f"{order.name} · {order.get_occasion_display()}",
-        "url": f"/deals?id={deal_id}",
+        "url": crm_path(order),
         "tag": f"merengo-{order.pk}",
     }
     push.send(payload, push.quote_subscriptions())
@@ -158,7 +162,7 @@ def announce(order, *, run_async=True):
 
     def run():
         if deal_id:
-            _quietly("Push notification", order, _send_push, order, deal_id)
+            _quietly("Push notification", order, _send_push, order)
         _quietly("E-mail notification", order, _send_email, order)
 
     if run_async:

@@ -48,6 +48,16 @@ class Order(models.Model):
         CHRISTMAS_TREE = "karacsony", "Karácsonyfa"
         CUSTOM = "egyedi", "Egyedi helyszín (felárral)"
 
+    class Card(models.TextChoices):
+        """The decorated QR code card (scripts/qr-card.mjs of merengo.eu draws them)."""
+
+        VALENTINE = "valentin", "Valentin-nap"
+        ANNIVERSARY = "evfordulo", "Évforduló"
+        WEDDING = "hazassag", "Házassági évforduló"
+        BIRTHDAY = "szuletesnap", "Születésnap"
+        CHRISTMAS = "karacsony", "Karácsony"
+        OTHER = "egyeb", "Bármilyen alkalom"
+
     FINISHED = (Status.DELIVERED, Status.CANCELLED)
 
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
@@ -72,6 +82,7 @@ class Order(models.Model):
     needed_by = models.DateField("Mikorra kell", null=True, blank=True)
     recipient = models.CharField("Kinek szól", max_length=200, blank=True)
     letter = models.TextField("A levél szövege", blank=True)
+    card = models.CharField("QR-kártya", max_length=12, choices=Card.choices, blank=True)
     consent = models.BooleanField("Adatkezelési hozzájárulás", default=False)
 
     reference = models.BooleanField("Referenciaként megmutatható", default=False)
@@ -88,6 +99,19 @@ class Order(models.Model):
 
     def __str__(self):
         return f"{self.name or 'Névtelen'} – {self.get_occasion_display() or 'félbehagyott'}"
+
+    def extras(self):
+        """What costs extra, in words."""
+        extras = []
+        if self.scene == self.Scene.CUSTOM:
+            extras.append("egyedi fő helyszín")
+        if len(self.places) > PLACES_INCLUDED:
+            extras.append(f"{len(self.places) - PLACES_INCLUDED} helyszín")
+        for kind, name in (("person", "személy"), ("pet", "kisállat")):
+            count = sum(figure["kind"] == kind for figure in self.figures) - FIGURES_INCLUDED[kind]
+            if count > 0:
+                extras.append(f"{count} {name}")
+        return extras
 
     @classmethod
     def start(cls):

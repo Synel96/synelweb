@@ -9,7 +9,8 @@ import time
 
 import cloudinary.api
 import cloudinary.uploader
-from cloudinary.utils import api_sign_request, private_download_url
+import requests
+from cloudinary.utils import api_sign_request, cloudinary_url, private_download_url
 
 from crm.views import cloudinary_credentials
 
@@ -99,3 +100,24 @@ def private_link(file):
         expires_at=int(time.time()) + LINK_SECONDS,
         **_account(),
     )
+
+
+def open_preview(file, byte_range=None):
+    """A small JPEG of a photo, or a song as MP3, whatever was uploaded.
+
+    The address it is read from does not expire, so it must stay on the server.
+    """
+    size = {} if file.kind == "audio" else {"width": 1200, "height": 1200, "crop": "limit", "quality": "auto"}
+    url, _ = cloudinary_url(
+        file.cloud_id,
+        resource_type=RESOURCE_TYPES[file.kind],
+        type=TYPE,
+        format="mp3" if file.kind == "audio" else "jpg",
+        sign_url=True,
+        secure=True,
+        cloud_name=_account()["cloud_name"],
+        api_secret=_account()["api_secret"],
+        **size,
+    )
+    headers = {"Range": byte_range} if byte_range else {}
+    return requests.get(url, headers=headers, stream=True, timeout=(5, 60))

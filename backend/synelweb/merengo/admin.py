@@ -21,7 +21,7 @@ class OrderAdmin(admin.ModelAdmin):
         (None, {"fields": ("status", "occasion", "needed_by", "recipient")}),
         ("Kapcsolat", {"fields": ("name", "email", "phone")}),
         ("Fő helyszín", {"fields": ("scene", "scene_idea", "scene_title")}),
-        ("Az emlék", {"fields": ("places_list", "figures_list", "letter", "files_list")}),
+        ("Az emlék", {"fields": ("places_list", "figures_list", "letter", "card", "files_list")}),
         (
             "Adatkezelés",
             {"fields": ("consent", "reference", "submitted_at", "finished_at", "files_deleted_at")},

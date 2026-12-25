@@ -41,8 +41,17 @@ Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,
 
 ## Beállítások (mind elhagyható)
 
-`MERENGO_ORIGINS`, `MERENGO_ADMIN_URL`, `MERENGO_MAX_IMAGES`, `MERENGO_MAX_PLACE_IMAGES`, `MERENGO_MAX_MODEL_IMAGES`, `MERENGO_MAX_AUDIOS`,
+`MERENGO_ORIGINS`, `MERENGO_MAX_IMAGES`, `MERENGO_MAX_PLACE_IMAGES`, `MERENGO_MAX_MODEL_IMAGES`, `MERENGO_MAX_AUDIOS`,
 `MERENGO_MAX_IMAGE_MB`, `MERENGO_MAX_AUDIO_MB`, `MERENGO_DRAFT_DAYS`,
 `MERENGO_KEEP_DAYS`, `MERENGO_FORGET_DAYS`, `MERENGO_ORDER_RATE`, `MERENGO_ORDER_GLOBAL_RATE`
 
 Értesítés oda megy, ahová az ajánlatkéréseké (`QUOTE_NOTIFY_EMAIL`, CRM push).
+
+## A CRM-ben
+
+A CRM „Merengő” oldala az `addon:merengo:orders` gyűjteményből olvas (`crm/mappers.py`), és csak az
+állapotot írhatja. A fájlokat a `crm.py` adja ki, bejelentkezve, `business` jogosultsággal:
+
+- `GET /crm-api/merengo/files/<id>/preview/`: kisebb JPG, illetve MP3, a szerveren át (a zene
+  tekerhető). A Cloudinary-cím, amiről olvas, nem jár le, ezért nem kerülhet a böngészőbe.
+- `POST /crm-api/merengo/files/<id>/link/`: az eredeti fájl linkje, 10 percig él.

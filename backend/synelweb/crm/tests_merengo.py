@@ -1,0 +1,108 @@
+from unittest import mock
+
+import requests
+from django.contrib.auth import get_user_model
+from django.test import override_settings
+from django.utils import timezone
+
+from merengo.models import Order, OrderFile
+
+from .models import AuditEntry, CrmLink, CrmProfile
+from .tests import CrmApiTestCase
+
+COLLECTION = "addon:merengo:orders"
+
+
+def cloud(status=200, headers=None):
+    response = mock.Mock(status_code=status, headers=headers or {"Content-Length": "4"})
+    response.iter_content.return_value = iter([b"kep!"])
+    return response
+
+
+@override_settings(CLOUDINARY_STORAGE={"CLOUD_NAME": "c", "API_KEY": "k", "API_SECRET": "titok"})
+class MerengoTests(CrmApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.order, _ = Order.start()
+        self.order.name, self.order.occasion, self.order.scene = "Teszt Elek", "valentin", "egyedi"
+        self.order.places = [{"title": "Capri", "story": "Itt kezdődött."}] * 3
+        self.order.figures = [{"kind": "pet", "name": "Bodri", "about": "Fehér mancsok."}] * 2
+        self.order.status, self.order.submitted_at = "new", timezone.now()
+        self.order.save()
+        self.photo, self.song = (
+            OrderFile.objects.create(order=self.order, kind=kind, cloud_id=f"merengo/a/{kind}", name=kind, place=1)
+            for kind in ("place", "audio")
+        )
+        CrmLink.objects.create(collection="merengo-orders", record_id="deal1", object_id=self.order.pk)
+        self.draft, _ = Order.start()
+
+    def path(self, file, what):
+        return f"/crm-api/merengo/files/{file.pk}/{what}/"
+
+    def post(self, path):
+        return self.client.post(path, HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value)
+
+    def test_orders_are_listed_without_drafts(self):
+        self.sign_in()
+        [record] = self.load()[COLLECTION]
+        self.assertEqual((record["id"], record["dealId"]), (f"mo-{self.order.pk}", "deal1"))
+        self.assertEqual(record["extras"], ["egyedi fő helyszín", "1 helyszín", "1 kisállat"])
+        self.assertEqual([file["place"] for file in record["files"]], [1, 1])
+        self.assertNotIn("cloud", str(record))
+
+    def test_only_the_status_can_be_changed(self):
+        self.sign_in()
+        [record] = self.load()[COLLECTION]
+        [result] = self.upsert(COLLECTION, {**record, "status": "delivered", "name": "Más"})
+        self.assertTrue(result["ok"], result)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.status, self.order.name), ("delivered", "Teszt Elek"))
+        self.assertIsNotNone(self.order.finished_at)
+        self.assertIn("status", AuditEntry.objects.get(collection=COLLECTION).fields)
+        self.assertFalse(self.upsert(COLLECTION, {**record, "status": "draft"})[0]["ok"])
+        self.assertFalse(self.upsert(COLLECTION, {**record, "id": "mo-uj"})[0]["ok"])
+        self.assertFalse(self.sync({"op": "delete", "collection": COLLECTION, "id": record["id"]})[0]["ok"])
+        self.assertEqual(Order.objects.count(), 2)
+
+    def test_files_open_only_for_those_who_may_see_orders(self):
+        preview = self.path(self.photo, "preview")
+        self.assertEqual(self.client.get(preview).status_code, 401)
+        editor = get_user_model().objects.create_user("szerk", password="titok-12345", is_staff=True)
+        CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
+        self.sign_in("szerk")
+        self.assertEqual(self.client.get(preview).status_code, 403)
+        self.assertEqual(self.post(self.path(self.photo, "link")).status_code, 403)
+        self.assertNotIn(COLLECTION, self.load())
+
+    def test_link_to_the_original(self):
+        self.sign_in()
+        url = self.post(self.path(self.photo, "link")).json()["url"]
+        self.assertIn("expires_at=", url)
+        self.assertNotIn("titok", url)
+
+    def test_preview_of_a_photo(self):
+        self.sign_in()
+        with mock.patch("merengo.storage.requests.get", return_value=cloud()) as get:
+            response = self.client.get(self.path(self.photo, "preview"), HTTP_ACCEPT="image/avif,image/webp")
+            self.assertEqual(b"".join(response.streaming_content), b"kep!")
+        self.assertEqual((response.status_code, response["Content-Type"]), (200, "image/jpeg"))
+        self.assertIn("private", response["Cache-Control"])
+        url = get.call_args.args[0]
+        self.assertTrue(url.startswith("https://res.cloudinary.com/c/image/authenticated/s--"), url)
+        self.assertTrue(url.endswith("merengo/a/place.jpg"), url)
+
+    def test_song_can_be_sought(self):
+        self.sign_in()
+        answer = cloud(206, {"Content-Range": "bytes 0-3/9", "Set-Cookie": "x"})
+        with mock.patch("merengo.storage.requests.get", return_value=answer) as get:
+            response = self.client.get(self.path(self.song, "preview"), HTTP_RANGE="bytes=0-3")
+        self.assertEqual(get.call_args.kwargs["headers"], {"Range": "bytes=0-3"})
+        self.assertEqual((response.status_code, response["Content-Range"]), (206, "bytes 0-3/9"))
+        self.assertEqual(response["Content-Type"], "audio/mpeg")
+        self.assertNotIn("Set-Cookie", response)
+
+    def test_preview_that_cannot_be_opened(self):
+        self.sign_in()
+        for outcome in ({"return_value": cloud(404)}, {"side_effect": requests.ConnectionError}):
+            with mock.patch("merengo.storage.requests.get", **outcome), self.assertLogs("merengo.crm", "ERROR"):
+                self.assertEqual(self.client.get(self.path(self.photo, "preview")).status_code, 502)

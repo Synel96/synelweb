@@ -278,8 +278,6 @@ DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "SynelWeb <noreply@synelweb
 # --- Merengő orders (merengo.eu, see merengo/README.md) ---
 # The site that may call /api/merengo/ (and nothing else here).
 MERENGO_ORIGINS = [o.strip() for o in os.getenv("MERENGO_ORIGINS", "https://merengo.eu").split(",") if o.strip()]
-# Where this server's admin is reached, for the links in the notifications.
-MERENGO_ADMIN_URL = os.getenv("MERENGO_ADMIN_URL", "https://api.synelweb.hu")
 # What one order may hold; the images are counted for the memories and for the
 # 3D models each. The sizes also depend on the Cloudinary plan.
 MERENGO_MAX_IMAGES = int(os.getenv("MERENGO_MAX_IMAGES", "20"))

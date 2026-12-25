@@ -56,6 +56,7 @@ class SubmitSerializer(serializers.ModelSerializer):
             "neededBy",
             "recipient",
             "letter",
+            "card",
             "consent",
             "reference",
             "files",
