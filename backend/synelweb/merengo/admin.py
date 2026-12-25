@@ -12,12 +12,12 @@ from .models import Order, OrderFile
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
-    list_display = ("name", "occasion", "needed_by", "status", "submitted_at", "file_count")
-    list_filter = ("status", "occasion")
+    list_display = ("name", "occasion", "scene", "needed_by", "status", "submitted_at", "file_count")
+    list_filter = ("status", "occasion", "scene")
     search_fields = ("name", "email", "phone", "recipient")
     date_hierarchy = "submitted_at"
     fieldsets = (
-        (None, {"fields": ("status", "occasion", "needed_by", "recipient")}),
+        (None, {"fields": ("status", "occasion", "scene", "scene_idea", "needed_by", "recipient")}),
         ("Kapcsolat", {"fields": ("name", "email", "phone")}),
         ("Az emlék", {"fields": ("story", "letter", "files_list")}),
         (

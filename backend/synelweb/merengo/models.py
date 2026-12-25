@@ -32,6 +32,16 @@ class Order(models.Model):
         CHRISTMAS = "karacsony", "Karácsony"
         OTHER = "egyeb", "Más alkalom"
 
+    class Scene(models.TextChoices):
+        """The main scene: a ready one (the sample ids on merengo.eu), or their own."""
+
+        ROSE_GARDEN = "rozsakert", "Rózsakert"
+        CHERRY_TREE = "valentin", "Cseresznyefa"
+        PAVILION = "evfordulo", "Lugas a tónál"
+        CAKE = "szuletesnap", "Születésnapi torta"
+        CHRISTMAS_TREE = "karacsony", "Karácsonyfa"
+        CUSTOM = "egyedi", "Egyedi helyszín (felárral)"
+
     FINISHED = (Status.DELIVERED, Status.CANCELLED)
 
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
@@ -46,6 +56,8 @@ class Order(models.Model):
     email = models.EmailField("E-mail", blank=True)
     phone = models.CharField("Telefon", max_length=40, blank=True)
     occasion = models.CharField("Alkalom", max_length=12, choices=Occasion.choices, blank=True)
+    scene = models.CharField("Fő helyszín", max_length=12, choices=Scene.choices, blank=True)
+    scene_idea = models.TextField("Az egyedi helyszín", blank=True)
     needed_by = models.DateField("Mikorra kell", null=True, blank=True)
     recipient = models.CharField("Kinek szól", max_length=200, blank=True)
     story = models.TextField("Történetek", blank=True)

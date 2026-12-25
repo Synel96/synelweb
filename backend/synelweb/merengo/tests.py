@@ -26,6 +26,8 @@ FORM = {
     "email": "teszt@pelda.hu",
     "phone": "",
     "occasion": "valentin",
+    "scene": "rozsakert",
+    "sceneIdea": "",
     "neededBy": None,
     "recipient": "A páromnak",
     "story": "Egy tóparton ismerkedtünk meg, egy esős délutánon.",
@@ -212,6 +214,8 @@ class SubmitTests(OrderTestCase):
             {"name": ""},
             {"email": "nem-email"},
             {"occasion": "nincs-ilyen"},
+            {"scene": ""},
+            {"sceneIdea": "rövid", "scene": "egyedi"},
             {"story": "rövid"},
             {"neededBy": "2020-01-01"},
             {"files": []},
@@ -223,6 +227,16 @@ class SubmitTests(OrderTestCase):
                 self.assertIn(next(iter(change)), response.json())
         order.refresh_from_db()
         self.assertEqual((order.status, order.name), ("draft", ""))
+
+    def test_own_scene(self):
+        for scene, kept in (("egyedi", "A móló, ahol megkérte a kezem."), ("karacsony", "")):
+            order = self.start()
+            file = self.add()
+            idea = "A móló, ahol megkérte a kezem."
+            response = self.submit([{"id": file["id"]}], scene=scene, sceneIdea=idea)
+            self.assertEqual(response.status_code, 200, response.content)
+            order.refresh_from_db()
+            self.assertEqual((order.scene, order.scene_idea), (scene, kept))
 
     def test_a_file_that_never_arrived(self):
         self.start()
@@ -397,7 +411,7 @@ class AdminTests(OrderTestCase):
 class NotificationTests(TestCase):
     def setUp(self):
         self.order, _ = Order.start()
-        for name in ("name", "email", "occasion", "story", "letter"):
+        for name in ("name", "email", "occasion", "scene", "story", "letter"):
             setattr(self.order, name, FORM[name])
         self.order.status, self.order.submitted_at = "new", timezone.now()
         self.order.save()
@@ -413,6 +427,7 @@ class NotificationTests(TestCase):
         self.assertEqual(deal.data["contactId"], contact.record_id)
         self.assertEqual(contact.data["tags"], ["Merengő"])
         self.assertIn(f"/admin/merengo/order/{self.order.pk}/change/", activity.data["body"])
+        self.assertIn("Fő helyszín: Rózsakert", activity.data["body"])
         send.assert_called_once()
         self.assertEqual(send.call_args.args[0]["title"], "Új Merengő-rendelés")
         self.assertEqual(mail.outbox[0].reply_to, ["teszt@pelda.hu"])

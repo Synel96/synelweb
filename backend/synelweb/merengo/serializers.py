@@ -17,6 +17,9 @@ class SentFileSerializer(serializers.Serializer):
 
 class SubmitSerializer(serializers.ModelSerializer):
     neededBy = serializers.DateField(source="needed_by", required=False, allow_null=True)
+    sceneIdea = serializers.CharField(
+        source="scene_idea", required=False, allow_blank=True, max_length=3_000
+    )
     files = SentFileSerializer(many=True, allow_empty=False, max_length=200)
 
     class Meta:
@@ -26,6 +29,8 @@ class SubmitSerializer(serializers.ModelSerializer):
             "email",
             "phone",
             "occasion",
+            "scene",
+            "sceneIdea",
             "neededBy",
             "recipient",
             "story",
@@ -37,6 +42,7 @@ class SubmitSerializer(serializers.ModelSerializer):
             "name": {"required": True, "allow_blank": False, "min_length": 2},
             "email": {"required": True, "allow_blank": False},
             "occasion": {"required": True, "allow_blank": False},
+            "scene": {"required": True, "allow_blank": False},
             "story": {"required": True, "allow_blank": False, "min_length": 10, "max_length": 10_000},
             "letter": {"max_length": 5_000},
             "consent": {"required": True},
@@ -46,6 +52,13 @@ class SubmitSerializer(serializers.ModelSerializer):
         if value is not True:
             raise serializers.ValidationError("Consent to the privacy notice is required.")
         return value
+
+    def validate(self, attrs):
+        if attrs["scene"] != Order.Scene.CUSTOM:
+            attrs["scene_idea"] = ""
+        elif len(attrs.get("scene_idea", "")) < 10:
+            raise serializers.ValidationError({"sceneIdea": ["Describe the scene."]})
+        return attrs
 
     def validate_neededBy(self, value):
         if value and value < timezone.now().date():

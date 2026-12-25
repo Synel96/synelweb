@@ -33,6 +33,7 @@ def summary(order):
     return "\n".join(
         [
             f"Alkalom: {order.get_occasion_display()}",
+            f"Fő helyszín: {order.get_scene_display()}",
             f"Mikorra kell: {order.needed_by.isoformat() if order.needed_by else '-'}",
             f"Név: {order.name}",
             f"E-mail: {order.email}",
