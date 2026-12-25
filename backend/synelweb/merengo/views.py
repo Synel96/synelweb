@@ -157,6 +157,11 @@ class OrderSubmitView(PublicView):
         serializer.is_valid(raise_exception=True)
         notes = {item["id"]: item["note"] for item in serializer.validated_data.pop("files")}
 
+        # Only the customer can tell who and what is in the pictures.
+        unnamed = [f.pk for f in order.files.filter(kind="image", pk__in=notes) if not notes[f.pk].strip()]
+        if unnamed:
+            return Refused("notes_missing", files=unnamed)
+
         try:
             arrived = storage.uploaded(order)
         except Exception:  # noqa: BLE001

@@ -13,9 +13,10 @@ Külön app: a Synelweb többi részéből csak a CRM-et és a Cloudinary-fióko
    `POST orders/<id>/files/<n>/remove/` törli.
 3. `POST orders/<id>/submit/` – az űrlap és a fájlok (`files: [{ id, note }]`).
    `scene`: a fő helyszín, a merengo.eu mintáinak azonosítója vagy `egyedi`; az
-   utóbbihoz `sceneIdea` is kell. A szerver ekkor kérdezi le a Cloudinarytól, mi érkezett meg valójában.
+   utóbbihoz `sceneIdea` is kell. Minden képhez kötelező a `note` (ki vagy mi van rajta). A
+   szerver ekkor kérdezi le a Cloudinarytól, mi érkezett meg valójában.
 
-Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_images`,
+Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_images`, `notes_missing`,
 `already_sent`, `expired`, `unavailable`.
 
 ## Adatvédelem

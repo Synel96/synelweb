@@ -82,6 +82,7 @@ class OrderTestCase(APITestCase):
         return body
 
     def submit(self, files, **changes):
+        files = [{"note": "Mi ketten", **file} for file in files]
         payload = {**FORM, "token": self.token, "files": files, **changes}
         with self.captureOnCommitCallbacks(execute=True):
             return self.post(f"{self.url}submit/", payload)
@@ -262,6 +263,17 @@ class SubmitTests(OrderTestCase):
         self.start()
         response = self.submit([{"id": self.add("audio")["id"]}])
         self.assertEqual((response.status_code, response.json()["code"]), (400, "no_images"))
+
+    def test_every_picture_needs_a_note(self):
+        order = self.start()
+        named, unnamed, song = self.add(), self.add(), self.add("audio")
+        files = [{"id": named["id"]}, {"id": unnamed["id"], "note": "  "}, {"id": song["id"], "note": ""}]
+        response = self.submit(files)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"code": "notes_missing", "files": [unnamed["id"]]})
+        self.assertEqual(order.files.count(), 3)
+        files[1]["note"] = "Anna és Bence"
+        self.assertEqual(self.submit(files).status_code, 200)
 
     def test_cloudinary_down(self):
         order = self.start()
