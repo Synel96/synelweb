@@ -1,7 +1,7 @@
 """Deletes the customers' files once they are not needed any more.
 
-- finished orders (delivered or cancelled): the files, after MERENGO_KEEP_DAYS;
-  the order itself stays
+- finished orders (delivered or cancelled): the files after MERENGO_KEEP_DAYS,
+  the order with its texts after MERENGO_FORGET_DAYS
 - drafts that were never sent in: everything, a day after they expire
 """
 
@@ -38,7 +38,12 @@ def clean():
         submitted_at=None,
         created_at__lt=now - timedelta(days=settings.MERENGO_DRAFT_DAYS + 1),
     )
-    cleaned = 0
+    forgotten = Order.objects.filter(
+        status__in=Order.FINISHED,
+        finished_at__lt=now - timedelta(days=settings.MERENGO_FORGET_DAYS),
+    ).exclude(files_deleted_at=None)
+    cleaned = forgotten.count()
+    forgotten.delete()
     for order in [*finished, *drafts]:
         try:
             delete_files(order)

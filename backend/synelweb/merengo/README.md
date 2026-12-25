@@ -24,13 +24,13 @@ Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_images`,
 - A történet és a levél csak az adminban látszik; a CRM, az értesítés és az
   e-mail csak hivatkozik a rendelésre.
 - Naponta fut a `clean_merengo_files`: a lezárt (átadott vagy lemondott)
-  rendelések fájljait 30 nap után törli, az el nem küldött rendeléseket
+  rendelések fájljait 30 nap, magát a rendelést egy év után törli, az el nem küldött rendeléseket
   mindenestül 3 nap után. Egy rendelés törlése a fájljait is törli.
 
 ## Beállítások (mind elhagyható)
 
 `MERENGO_ORIGINS`, `MERENGO_ADMIN_URL`, `MERENGO_MAX_IMAGES`, `MERENGO_MAX_AUDIOS`,
 `MERENGO_MAX_IMAGE_MB`, `MERENGO_MAX_AUDIO_MB`, `MERENGO_DRAFT_DAYS`,
-`MERENGO_KEEP_DAYS`, `MERENGO_ORDER_RATE`, `MERENGO_ORDER_GLOBAL_RATE`
+`MERENGO_KEEP_DAYS`, `MERENGO_FORGET_DAYS`, `MERENGO_ORDER_RATE`, `MERENGO_ORDER_GLOBAL_RATE`
 
 Értesítés oda megy, ahová az ajánlatkéréseké (`QUOTE_NOTIFY_EMAIL`, CRM push).

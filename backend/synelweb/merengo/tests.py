@@ -324,6 +324,17 @@ class CleanupTests(OrderTestCase):
         self.assertEqual(types, {"image", "video"})
         self.assertEqual(cleanup.clean(), 0)
 
+    def test_a_year_later_the_order_is_gone(self):
+        ago = timezone.now() - timedelta(days=366)
+        gone = self.order("delivered", 400, finished_at=ago, files_deleted_at=ago)
+        # Never before its files are.
+        waiting = self.order("delivered", 400, finished_at=ago)
+        cleanup.clean()
+        self.assertEqual([o.pk for o in Order.objects.all()], [waiting.pk])
+        self.assertNotEqual(gone.pk, waiting.pk)
+        cleanup.clean()
+        self.assertFalse(Order.objects.exists())
+
     def test_a_failure_is_tried_again(self):
         order = self.order("draft", 4, submitted_at=None)
         self.delete_resources_by_prefix.side_effect = RuntimeError("down")

@@ -285,9 +285,11 @@ MERENGO_MAX_IMAGES = int(os.getenv("MERENGO_MAX_IMAGES", "30"))
 MERENGO_MAX_AUDIOS = int(os.getenv("MERENGO_MAX_AUDIOS", "5"))
 MERENGO_MAX_IMAGE_MB = int(os.getenv("MERENGO_MAX_IMAGE_MB", "10"))
 MERENGO_MAX_AUDIO_MB = int(os.getenv("MERENGO_MAX_AUDIO_MB", "20"))
-# Days until an unsent order expires, and until a finished one loses its files.
+# Days until an unsent order expires, and until a finished one loses its files
+# and then disappears (the privacy notice on merengo.eu says the same).
 MERENGO_DRAFT_DAYS = int(os.getenv("MERENGO_DRAFT_DAYS", "2"))
 MERENGO_KEEP_DAYS = int(os.getenv("MERENGO_KEEP_DAYS", "30"))
+MERENGO_FORGET_DAYS = int(os.getenv("MERENGO_FORGET_DAYS", "365"))
 
 REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
