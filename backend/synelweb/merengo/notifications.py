@@ -7,6 +7,8 @@ order in the admin. Nothing here can fail the order itself.
 import logging
 import threading
 
+from collections import Counter
+
 from django.conf import settings
 from django.core.mail import EmailMessage
 from django.db import transaction
@@ -28,8 +30,7 @@ def admin_url(order):
 
 
 def summary(order):
-    images = order.files.filter(kind="image").count()
-    audios = order.files.filter(kind="audio").count()
+    count = Counter(order.files.values_list("kind", flat=True))
     return "\n".join(
         [
             f"Alkalom: {order.get_occasion_display()}",
@@ -38,9 +39,11 @@ def summary(order):
             f"Név: {order.name}",
             f"E-mail: {order.email}",
             f"Telefon: {order.phone or '-'}",
-            f"Fájlok: {images} kép, {audios} zene",
+            f"További helyszínek: {len(order.places)}",
+            f"Fájlok: {count['memory']} emlékkép, {count['model']} kép a modellekhez, {count['audio']} zene",
+            f"Referenciaként megmutatható: {'igen' if order.reference else 'nem'}",
             "",
-            f"A történetek, a levél és a fájlok: {admin_url(order)}",
+            f"A feliratok, a történetek, a levél és a fájlok: {admin_url(order)}",
         ]
     )
 

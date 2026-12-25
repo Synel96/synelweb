@@ -1,7 +1,9 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Order, OrderFile
+from .models import TITLE_LENGTH, Order, OrderFile
+
+MAX_PLACES = 5
 
 
 class FileRequestSerializer(serializers.Serializer):
@@ -15,11 +17,18 @@ class SentFileSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
 
 
+class PlaceSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=TITLE_LENGTH)
+    story = serializers.CharField(min_length=10, max_length=5_000)
+
+
 class SubmitSerializer(serializers.ModelSerializer):
     neededBy = serializers.DateField(source="needed_by", required=False, allow_null=True)
     sceneIdea = serializers.CharField(
         source="scene_idea", required=False, allow_blank=True, max_length=3_000
     )
+    sceneTitle = serializers.CharField(source="scene_title", max_length=TITLE_LENGTH)
+    places = PlaceSerializer(many=True, allow_empty=False, max_length=MAX_PLACES)
     files = SentFileSerializer(many=True, allow_empty=False, max_length=200)
 
     class Meta:
@@ -31,11 +40,13 @@ class SubmitSerializer(serializers.ModelSerializer):
             "occasion",
             "scene",
             "sceneIdea",
+            "sceneTitle",
+            "places",
             "neededBy",
             "recipient",
-            "story",
             "letter",
             "consent",
+            "reference",
             "files",
         ]
         extra_kwargs = {
@@ -43,7 +54,6 @@ class SubmitSerializer(serializers.ModelSerializer):
             "email": {"required": True, "allow_blank": False},
             "occasion": {"required": True, "allow_blank": False},
             "scene": {"required": True, "allow_blank": False},
-            "story": {"required": True, "allow_blank": False, "min_length": 10, "max_length": 10_000},
             "letter": {"max_length": 5_000},
             "consent": {"required": True},
         }

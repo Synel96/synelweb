@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
+from django.template.defaultfilters import linebreaksbr
 from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
 
@@ -13,16 +14,17 @@ from .models import Order, OrderFile
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
     list_display = ("name", "occasion", "scene", "needed_by", "status", "submitted_at", "file_count")
-    list_filter = ("status", "occasion", "scene")
+    list_filter = ("status", "occasion", "scene", "reference")
     search_fields = ("name", "email", "phone", "recipient")
     date_hierarchy = "submitted_at"
     fieldsets = (
-        (None, {"fields": ("status", "occasion", "scene", "scene_idea", "needed_by", "recipient")}),
+        (None, {"fields": ("status", "occasion", "needed_by", "recipient")}),
         ("Kapcsolat", {"fields": ("name", "email", "phone")}),
-        ("Az emlék", {"fields": ("story", "letter", "files_list")}),
+        ("Fő helyszín", {"fields": ("scene", "scene_idea", "scene_title")}),
+        ("Az emlék", {"fields": ("places_list", "letter", "files_list")}),
         (
             "Adatkezelés",
-            {"fields": ("consent", "submitted_at", "finished_at", "files_deleted_at")},
+            {"fields": ("consent", "reference", "submitted_at", "finished_at", "files_deleted_at")},
         ),
     )
 
@@ -36,6 +38,11 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.display(description="Fájlok")
     def file_count(self, obj):
         return obj.files.count()
+
+    @admin.display(description="További helyszínek")
+    def places_list(self, obj):
+        rows = [(place["title"], linebreaksbr(place["story"], autoescape=True)) for place in obj.places]
+        return format_html("<ol>{}</ol>", format_html_join("", "<li><strong>{}</strong><br>{}</li>", rows))
 
     @admin.display(description="Fájlok")
     def files_list(self, obj):

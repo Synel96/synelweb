@@ -40,12 +40,12 @@ class Refused(APIException):
 
 
 def max_bytes(kind):
-    megabytes = settings.MERENGO_MAX_IMAGE_MB if kind == "image" else settings.MERENGO_MAX_AUDIO_MB
+    megabytes = settings.MERENGO_MAX_IMAGE_MB if kind in OrderFile.IMAGES else settings.MERENGO_MAX_AUDIO_MB
     return megabytes * 1024 * 1024
 
 
 def max_files(kind):
-    return settings.MERENGO_MAX_IMAGES if kind == "image" else settings.MERENGO_MAX_AUDIOS
+    return settings.MERENGO_MAX_IMAGES if kind in OrderFile.IMAGES else settings.MERENGO_MAX_AUDIOS
 
 
 class PublicView(APIView):
@@ -102,7 +102,7 @@ class FileCreateView(PublicView):
         if serializer.validated_data["size"] > max_bytes(kind):
             raise Refused("too_large")
         # Removed files free their place, but not without end.
-        most = 3 * (max_files("image") + max_files("audio"))
+        most = 3 * sum(max_files(kind) for kind in OrderFile.Kind.values)
         if order.files.filter(kind=kind).count() >= max_files(kind) or order.uploads_signed >= most:
             raise Refused("too_many")
         file = OrderFile.objects.create(
@@ -158,7 +158,8 @@ class OrderSubmitView(PublicView):
         notes = {item["id"]: item["note"] for item in serializer.validated_data.pop("files")}
 
         # Only the customer can tell who and what is in the pictures.
-        unnamed = [f.pk for f in order.files.filter(kind="image", pk__in=notes) if not notes[f.pk].strip()]
+        images = order.files.filter(kind__in=OrderFile.IMAGES, pk__in=notes)
+        unnamed = [file.pk for file in images if not notes[file.pk].strip()]
         if unnamed:
             return Refused("notes_missing", files=unnamed)
 
@@ -185,8 +186,9 @@ class OrderSubmitView(PublicView):
             return Refused("files_missing", files=missing)
         if too_large:
             return Refused("too_large", files=too_large)
-        if not any(file.kind == "image" for file in kept):
-            return Refused("no_images")
+        for kind, code in ((OrderFile.Kind.MEMORY, "no_memories"), (OrderFile.Kind.MODEL, "no_models")):
+            if not any(file.kind == kind for file in kept):
+                return Refused(code)
 
         OrderFile.objects.bulk_update(kept, ["note", "format", "size"])
         serializer.save(status=Order.Status.NEW, submitted_at=timezone.now())

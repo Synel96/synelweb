@@ -17,9 +17,11 @@ FOLDER = "merengo"
 TYPE = "authenticated"
 LINK_SECONDS = 600
 # Cloudinary keeps sound among the videos.
-RESOURCE_TYPES = {"image": "image", "audio": "video"}
+RESOURCE_TYPES = {"memory": "image", "model": "image", "audio": "video"}
+IMAGE_FORMATS = "jpg,jpeg,png,webp,avif,heic,heif"
 FORMATS = {
-    "image": "jpg,jpeg,png,webp,avif,heic,heif",
+    "memory": IMAGE_FORMATS,
+    "model": IMAGE_FORMATS,
     "audio": "mp3,m4a,aac,wav,ogg,flac",
 }
 
@@ -61,7 +63,7 @@ def sign_upload(file):
 def uploaded(order):
     """What really arrived for an order: {cloud_id: {"format", "bytes"}}."""
     found = {}
-    for resource_type in RESOURCE_TYPES.values():
+    for resource_type in sorted(set(RESOURCE_TYPES.values())):
         page = cloudinary.api.resources(
             resource_type=resource_type, type=TYPE, prefix=folder(order), max_results=500, **_account()
         )
@@ -81,7 +83,7 @@ def delete_file(file):
 
 def delete_all(order):
     """Delete everything uploaded to an order, also what never got listed."""
-    for resource_type in RESOURCE_TYPES.values():
+    for resource_type in sorted(set(RESOURCE_TYPES.values())):
         cloudinary.api.delete_resources_by_prefix(
             folder(order), resource_type=resource_type, type=TYPE, invalidate=True, **_account()
         )

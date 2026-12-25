@@ -28,9 +28,10 @@ FORM = {
     "occasion": "valentin",
     "scene": "rozsakert",
     "sceneIdea": "",
+    "sceneTitle": "Te és én",
+    "places": [{"title": "Első randi", "story": "Egy tóparton, egy esős délutánon."}],
     "neededBy": None,
     "recipient": "A páromnak",
-    "story": "Egy tóparton ismerkedtünk meg, egy esős délutánon.",
     "letter": "Szeretlek!",
     "consent": True,
 }
@@ -65,23 +66,31 @@ class OrderTestCase(APITestCase):
         self.url = f"{URL}{body['id']}/"
         return Order.objects.get(public_id=body["id"])
 
-    def add(self, kind="image", size=MB, arrives=True, real_size=None):
+    def add(self, kind="memory", size=MB, arrives=True, real_size=None):
         response = self.post(
             f"{self.url}files/", {"token": self.token, "kind": kind, "name": f"a.{kind}", "size": size}
         )
         self.assertEqual(response.status_code, 201, response.content)
         body = response.json()
         if arrives:
-            self.arrived.setdefault("image" if kind == "image" else "video", []).append(
+            self.arrived.setdefault("video" if kind == "audio" else "image", []).append(
                 {
                     "public_id": body["upload"]["fields"]["public_id"],
-                    "format": "jpg" if kind == "image" else "mp3",
+                    "format": "mp3" if kind == "audio" else "jpg",
                     "bytes": real_size or size,
                 }
             )
         return body
 
-    def submit(self, files, **changes):
+    def model(self):
+        order = Order.objects.get(public_id=self.url.split("/")[-2])
+        there = order.files.filter(kind="model").first()
+        return {"id": there.pk if there else self.add("model")["id"]}
+
+    def submit(self, files, model=True, **changes):
+        """Sends the order in; with a picture for the 3D models unless told otherwise."""
+        if model and files:
+            files = [self.model(), *files]
         files = [{"note": "Mi ketten", **file} for file in files]
         payload = {**FORM, "token": self.token, "files": files, **changes}
         with self.captureOnCommitCallbacks(execute=True):
@@ -133,7 +142,7 @@ class UploadTests(OrderTestCase):
         self.start()
         others = self.url
         self.start()
-        response = self.post(f"{others}files/", {"token": self.token, "kind": "image", "name": "a", "size": 1})
+        response = self.post(f"{others}files/", {"token": self.token, "kind": "memory", "name": "a", "size": 1})
         self.assertEqual(response.status_code, 404)
 
     def test_a_file_of_another_order_cannot_be_removed(self):
@@ -153,17 +162,17 @@ class UploadTests(OrderTestCase):
             self.add("audio")
         response = self.post(f"{self.url}files/", {**file, "size": 1})
         self.assertEqual((response.status_code, response.json()["code"]), (400, "too_many"))
-        self.add("image")
+        self.add("memory")
 
     @override_settings(MERENGO_MAX_IMAGES=1, MERENGO_MAX_AUDIOS=0)
     def test_removing_frees_a_place_but_not_forever(self):
         self.start()
-        for _ in range(3):
+        for _ in range(6):
             file = self.add()
             self.post(f"{self.url}files/{file['id']}/remove/", {"token": self.token})
-        self.assertEqual(self.destroy.call_count, 3)
+        self.assertEqual(self.destroy.call_count, 6)
         response = self.post(
-            f"{self.url}files/", {"token": self.token, "kind": "image", "name": "a", "size": 1}
+            f"{self.url}files/", {"token": self.token, "kind": "memory", "name": "a", "size": 1}
         )
         self.assertEqual(response.json()["code"], "too_many")
 
@@ -171,7 +180,7 @@ class UploadTests(OrderTestCase):
         order = self.start()
         Order.objects.filter(pk=order.pk).update(created_at=timezone.now() - timedelta(days=2, minutes=1))
         response = self.post(
-            f"{self.url}files/", {"token": self.token, "kind": "image", "name": "a", "size": 1}
+            f"{self.url}files/", {"token": self.token, "kind": "memory", "name": "a", "size": 1}
         )
         self.assertEqual((response.status_code, response.json()["code"]), (410, "expired"))
 
@@ -192,9 +201,11 @@ class SubmitTests(OrderTestCase):
         self.assertEqual(response.status_code, 200, response.content)
         order.refresh_from_db()
         self.assertEqual((order.status, order.name, order.occasion), ("new", "Teszt Elek", "valentin"))
+        self.assertEqual((order.scene_title, order.places), (FORM["sceneTitle"], FORM["places"]))
         self.assertIsNotNone(order.submitted_at)
         saved = order.files.get(kind="audio")
         self.assertEqual((saved.note, saved.format, saved.size), ("A tóparthoz", "mp3", MB))
+        self.assertFalse(order.reference)  # never without asking
         self.announce.assert_called_once()
 
         # The first answer got lost: sending again is fine and changes nothing.
@@ -203,7 +214,7 @@ class SubmitTests(OrderTestCase):
         self.assertEqual(order.name, "Teszt Elek")
         self.announce.assert_called_once()
         response = self.post(
-            f"{self.url}files/", {"token": self.token, "kind": "image", "name": "a", "size": 1}
+            f"{self.url}files/", {"token": self.token, "kind": "memory", "name": "a", "size": 1}
         )
         self.assertEqual((response.status_code, response.json()["code"]), (409, "already_sent"))
 
@@ -217,7 +228,12 @@ class SubmitTests(OrderTestCase):
             {"occasion": "nincs-ilyen"},
             {"scene": ""},
             {"sceneIdea": "rövid", "scene": "egyedi"},
-            {"story": "rövid"},
+            {"sceneTitle": " "},
+            {"sceneTitle": "a" * 41},
+            {"places": []},
+            {"places": [{"title": "", "story": "Egy esős délután."}]},
+            {"places": [{"title": "Első randi", "story": "rövid"}]},
+            {"places": FORM["places"] * 6},
             {"neededBy": "2020-01-01"},
             {"files": []},
         ):
@@ -239,6 +255,12 @@ class SubmitTests(OrderTestCase):
             order.refresh_from_db()
             self.assertEqual((order.scene, order.scene_idea), (scene, kept))
 
+    def test_may_be_shown_as_a_reference(self):
+        order = self.start()
+        self.assertEqual(self.submit([{"id": self.add()["id"]}], reference=True).status_code, 200)
+        order.refresh_from_db()
+        self.assertTrue(order.reference)
+
     def test_a_file_that_never_arrived(self):
         self.start()
         there, lost = self.add(), self.add(arrives=False)
@@ -247,7 +269,7 @@ class SubmitTests(OrderTestCase):
         self.assertEqual(response.json(), {"code": "files_missing", "files": [lost["id"]]})
         # Without it the order goes through.
         self.assertEqual(self.submit([{"id": there["id"]}]).status_code, 200)
-        self.assertEqual(OrderFile.objects.count(), 1)
+        self.assertEqual(OrderFile.objects.filter(kind="memory").count(), 1)
 
     def test_a_file_larger_than_it_said_is_deleted(self):
         order = self.start()
@@ -255,18 +277,23 @@ class SubmitTests(OrderTestCase):
         response = self.submit([{"id": fine["id"]}, {"id": huge["id"]}])
         self.assertEqual((response.status_code, response.json()["code"]), (400, "too_large"))
         self.destroy.assert_called_once()
-        self.assertEqual([f.pk for f in order.files.all()], [fine["id"]])
+        self.assertEqual([f.pk for f in order.files.filter(kind="memory")], [fine["id"]])
         order.refresh_from_db()
         self.assertEqual(order.status, "draft")
 
-    def test_needs_a_picture(self):
+    def test_needs_both_kinds_of_pictures(self):
         self.start()
-        response = self.submit([{"id": self.add("audio")["id"]}])
-        self.assertEqual((response.status_code, response.json()["code"]), (400, "no_images"))
+        song, model = self.add("audio")["id"], self.add("model")["id"]
+        response = self.submit([{"id": song}, {"id": model}], model=False)
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "no_memories"))
+        self.start()
+        memory = self.add("memory")["id"]
+        response = self.submit([{"id": memory}], model=False)
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "no_models"))
 
     def test_every_picture_needs_a_note(self):
         order = self.start()
-        named, unnamed, song = self.add(), self.add(), self.add("audio")
+        named, unnamed, song = self.add(), self.add("model"), self.add("audio")
         files = [{"id": named["id"]}, {"id": unnamed["id"], "note": "  "}, {"id": song["id"], "note": ""}]
         response = self.submit(files)
         self.assertEqual(response.status_code, 400)
@@ -283,7 +310,7 @@ class SubmitTests(OrderTestCase):
             response = self.submit([{"id": file["id"]}])
         self.assertEqual((response.status_code, response.json()["code"]), (503, "unavailable"))
         order.refresh_from_db()
-        self.assertEqual((order.status, order.files.count()), ("draft", 1))
+        self.assertEqual((order.status, order.files.count()), ("draft", 2))
 
     def test_honeypot(self):
         order = self.start()
@@ -318,7 +345,7 @@ class CorsTests(OrderTestCase):
 class CleanupTests(OrderTestCase):
     def order(self, status, days, **fields):
         order, _ = Order.start()
-        OrderFile.objects.create(order=order, kind="image", cloud_id=f"x/{order.pk}", name="a.jpg")
+        OrderFile.objects.create(order=order, kind="memory", cloud_id=f"x/{order.pk}", name="a.jpg")
         then = timezone.now() - timedelta(days=days)
         Order.objects.filter(pk=order.pk).update(
             **{"status": status, "created_at": then, "submitted_at": then, **fields}
@@ -388,9 +415,10 @@ class AdminTests(OrderTestCase):
         self.staff = users.create_user("staff", password="x", is_staff=True)
         self.item, _ = Order.start()
         self.item.name, self.item.status = "Teszt Elek", "new"
+        self.item.places = [{"title": "Első randi", "story": "Egy <i>padon</i>\negy parkban"}]
         self.item.save()
         self.file = OrderFile.objects.create(
-            order=self.item, kind="image", cloud_id="merengo/a/b", name="<b>.jpg", format="jpg"
+            order=self.item, kind="memory", cloud_id="merengo/a/b", name="<b>.jpg", format="jpg"
         )
         self.link = reverse("admin:merengo_file", args=[self.file.pk])
 
@@ -399,6 +427,7 @@ class AdminTests(OrderTestCase):
         page = self.client.get(reverse("admin:merengo_order_change", args=[self.item.pk]), secure=True)
         self.assertContains(page, self.link)
         self.assertContains(page, "&lt;b&gt;.jpg")
+        self.assertContains(page, "<strong>Első randi</strong><br>Egy &lt;i&gt;padon&lt;/i&gt;<br>egy parkban")
 
     def test_file_opens_for_ten_minutes_and_only_for_the_permitted(self):
         self.assertIn("/login/", self.client.get(self.link, secure=True).headers["Location"])
@@ -423,8 +452,9 @@ class AdminTests(OrderTestCase):
 class NotificationTests(TestCase):
     def setUp(self):
         self.order, _ = Order.start()
-        for name in ("name", "email", "occasion", "scene", "story", "letter"):
+        for name in ("name", "email", "occasion", "scene", "places", "letter"):
             setattr(self.order, name, FORM[name])
+        self.order.scene_title = FORM["sceneTitle"]
         self.order.status, self.order.submitted_at = "new", timezone.now()
         self.order.save()
 
@@ -440,11 +470,14 @@ class NotificationTests(TestCase):
         self.assertEqual(contact.data["tags"], ["Merengő"])
         self.assertIn(f"/admin/merengo/order/{self.order.pk}/change/", activity.data["body"])
         self.assertIn("Fő helyszín: Rózsakert", activity.data["body"])
+        self.assertIn("Referenciaként megmutatható: nem", activity.data["body"])
         send.assert_called_once()
         self.assertEqual(send.call_args.args[0]["title"], "Új Merengő-rendelés")
         self.assertEqual(mail.outbox[0].reply_to, ["teszt@pelda.hu"])
         for text in (activity.data["body"], mail.outbox[0].body, str(send.call_args)):
-            self.assertNotIn(FORM["story"], text)
+            self.assertNotIn(FORM["places"][0]["title"], text)
+            self.assertNotIn(FORM["places"][0]["story"], text)
+            self.assertNotIn(FORM["sceneTitle"], text)
             self.assertNotIn(FORM["letter"], text)
 
     def test_known_contact_is_reused(self):

@@ -7,23 +7,28 @@ Külön app: a Synelweb többi részéből csak a CRM-et és a Cloudinary-fióko
 
 1. `POST orders/` – üres rendelés, `{ id, token, limits }`. A többi hívás
    törzsében ott kell lennie a `token`-nek; a szerver csak a hashét tárolja.
-2. `POST orders/<id>/files/` (`kind`: `image` | `audio`, `name`, `size`) –
+2. `POST orders/<id>/files/` (`kind`: `memory` | `model` | `audio`, `name`, `size`) –
    aláírás **egyetlen** fájlhoz. A böngésző az `upload.fields` mezőkkel és a
    fájllal közvetlenül az `upload.url` címre tölt fel.
+   `memory`: emlékkép a fő helyszínre, `model`: kép, amiből 3D modell készül.
    `POST orders/<id>/files/<n>/remove/` törli.
 3. `POST orders/<id>/submit/` – az űrlap és a fájlok (`files: [{ id, note }]`).
    `scene`: a fő helyszín, a merengo.eu mintáinak azonosítója vagy `egyedi`; az
-   utóbbihoz `sceneIdea` is kell. Minden képhez kötelező a `note` (ki vagy mi van rajta). A
+   utóbbihoz `sceneIdea` is kell. `sceneTitle`: a felirat fölötte. `places`: 1–5
+   további helyszín (`[{ title, story }]`), a `title` a felirat. `reference`: megmutatható-e
+   referenciaként (nem kötelező). Mindkét képfajtából
+   kell legalább egy. Minden képhez kötelező a `note` (ki vagy mi van rajta). A
    szerver ekkor kérdezi le a Cloudinarytól, mi érkezett meg valójában.
 
-Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_images`, `notes_missing`,
+Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,
+`no_models`, `notes_missing`,
 `already_sent`, `expired`, `unavailable`.
 
 ## Adatvédelem
 
 - A fájlok „authenticated” típusúak: nincs nyilvános címük. Az adminból nyíló
   link 10 percig él.
-- A történet és a levél csak az adminban látszik; a CRM, az értesítés és az
+- A feliratok, a történetek és a levél csak az adminban látszik; a CRM, az értesítés és az
   e-mail csak hivatkozik a rendelésre.
 - Naponta fut a `clean_merengo_files`: a lezárt (átadott vagy lemondott)
   rendelések fájljait 30 nap, magát a rendelést egy év után törli, az el nem küldött rendeléseket

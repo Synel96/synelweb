@@ -11,6 +11,9 @@ def _hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+TITLE_LENGTH = 40
+
+
 class Order(models.Model):
     """An order from merengo.eu, placed without an account.
 
@@ -58,11 +61,15 @@ class Order(models.Model):
     occasion = models.CharField("Alkalom", max_length=12, choices=Occasion.choices, blank=True)
     scene = models.CharField("Fő helyszín", max_length=12, choices=Scene.choices, blank=True)
     scene_idea = models.TextField("Az egyedi helyszín", blank=True)
+    # The words that float above the main scene, as each place has its own.
+    scene_title = models.CharField("Felirat a fő helyszín felett", max_length=TITLE_LENGTH, blank=True)
+    places = models.JSONField("További helyszínek", default=list, blank=True)  # [{title, story}]
     needed_by = models.DateField("Mikorra kell", null=True, blank=True)
     recipient = models.CharField("Kinek szól", max_length=200, blank=True)
-    story = models.TextField("Történetek", blank=True)
     letter = models.TextField("A levél szövege", blank=True)
     consent = models.BooleanField("Adatkezelési hozzájárulás", default=False)
+
+    reference = models.BooleanField("Referenciaként megmutatható", default=False)
 
     created_at = models.DateTimeField("Elkezdve", auto_now_add=True)
     submitted_at = models.DateTimeField("Beérkezett", null=True, blank=True)
@@ -99,11 +106,14 @@ class OrderFile(models.Model):
     """A photo or a song of an order: private at Cloudinary, only listed here."""
 
     class Kind(models.TextChoices):
-        IMAGE = "image", "Kép"
+        MEMORY = "memory", "Emlékkép a fő helyszínre"
+        MODEL = "model", "Kép a 3D modellekhez"
         AUDIO = "audio", "Zene"
 
+    IMAGES = (Kind.MEMORY, Kind.MODEL)
+
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="files")
-    kind = models.CharField("Típus", max_length=5, choices=Kind.choices)
+    kind = models.CharField("Típus", max_length=6, choices=Kind.choices)
     cloud_id = models.CharField(max_length=200, unique=True, editable=False)
     name = models.CharField("Fájlnév", max_length=200)
     note = models.CharField("Megjegyzés", max_length=300, blank=True)
