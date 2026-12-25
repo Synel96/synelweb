@@ -55,6 +55,8 @@ urlpatterns = [
     path("api/certificates/", CertificateListAPIView.as_view(), name="api-certificates"),
     path("api/site-check/", include("sitecheck.urls")),
     path("api/assistant/", include("assistant.urls")),
+    # Orders from merengo.eu.
+    path("api/merengo/", include("merengo.urls")),
     # The CRM (app.synelweb.hu): sign-in and content management.
     path("crm-api/", include("crm.urls")),
 ]

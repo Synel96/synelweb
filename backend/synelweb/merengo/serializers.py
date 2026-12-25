@@ -1,0 +1,53 @@
+from django.utils import timezone
+from rest_framework import serializers
+
+from .models import Order, OrderFile
+
+
+class FileRequestSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=OrderFile.Kind.choices)
+    name = serializers.CharField(max_length=200)
+    size = serializers.IntegerField(min_value=1)
+
+
+class SentFileSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    note = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
+class SubmitSerializer(serializers.ModelSerializer):
+    neededBy = serializers.DateField(source="needed_by", required=False, allow_null=True)
+    files = SentFileSerializer(many=True, allow_empty=False, max_length=200)
+
+    class Meta:
+        model = Order
+        fields = [
+            "name",
+            "email",
+            "phone",
+            "occasion",
+            "neededBy",
+            "recipient",
+            "story",
+            "letter",
+            "consent",
+            "files",
+        ]
+        extra_kwargs = {
+            "name": {"required": True, "allow_blank": False, "min_length": 2},
+            "email": {"required": True, "allow_blank": False},
+            "occasion": {"required": True, "allow_blank": False},
+            "story": {"required": True, "allow_blank": False, "min_length": 10, "max_length": 10_000},
+            "letter": {"max_length": 5_000},
+            "consent": {"required": True},
+        }
+
+    def validate_consent(self, value):
+        if value is not True:
+            raise serializers.ValidationError("Consent to the privacy notice is required.")
+        return value
+
+    def validate_neededBy(self, value):
+        if value and value < timezone.now().date():
+            raise serializers.ValidationError("The date is in the past.")
+        return value

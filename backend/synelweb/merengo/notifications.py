@@ -1,0 +1,151 @@
+"""Tells about a new order: a deal in the CRM, a push notification, an e-mail.
+
+The customers' stories and files stay out of all three; they only link to the
+order in the admin. Nothing here can fail the order itself.
+"""
+
+import logging
+import threading
+
+from django.conf import settings
+from django.core.mail import EmailMessage
+from django.db import transaction
+from django.urls import reverse
+
+from crm import push
+from crm.handlers import iso
+from crm.models import CrmLink, CrmRecord
+from crm.quotes import _new_id, _record, _split_name
+
+logger = logging.getLogger(__name__)
+
+LINK_COLLECTION = "merengo-orders"
+TAG = "Merengő"
+
+
+def admin_url(order):
+    return settings.MERENGO_ADMIN_URL.rstrip("/") + reverse("admin:merengo_order_change", args=[order.pk])
+
+
+def summary(order):
+    images = order.files.filter(kind="image").count()
+    audios = order.files.filter(kind="audio").count()
+    return "\n".join(
+        [
+            f"Alkalom: {order.get_occasion_display()}",
+            f"Mikorra kell: {order.needed_by.isoformat() if order.needed_by else '-'}",
+            f"Név: {order.name}",
+            f"E-mail: {order.email}",
+            f"Telefon: {order.phone or '-'}",
+            f"Fájlok: {images} kép, {audios} zene",
+            "",
+            f"A történetek, a levél és a fájlok: {admin_url(order)}",
+        ]
+    )
+
+
+@transaction.atomic
+def add_to_crm(order):
+    """A contact (or the one with the same e-mail address), a deal and an activity."""
+    if CrmLink.objects.filter(collection=LINK_COLLECTION, object_id=order.pk).exists():
+        return None
+    at = iso(order.submitted_at)
+    base = {"createdAt": at, "updatedAt": at, "custom": {}}
+    contact = (
+        CrmRecord.objects.filter(collection="contacts", data__email__iexact=order.email).order_by("id").first()
+    )
+    contact_id = contact.record_id if contact else _new_id()
+    if contact is None:
+        last, first = _split_name(order.name)
+        _record(
+            "contacts",
+            contact_id,
+            {
+                **base,
+                "firstName": first,
+                "lastName": last,
+                "email": order.email,
+                "phone": order.phone,
+                "jobTitle": "",
+                "companyId": None,
+                "tags": [TAG],
+                "notes": "",
+            },
+        )
+    deal_id = _new_id()
+    service = f"{TAG} – {order.get_occasion_display()}"
+    _record(
+        "deals",
+        deal_id,
+        {
+            **base,
+            "title": f"{service} – {order.name}",
+            "value": 0,
+            "stageId": settings.CRM_QUOTE_STAGE,
+            "contactId": contact_id,
+            "companyId": None,
+            "expectedCloseDate": None,
+            "closedAt": None,
+            "notes": "",
+            "custom": {"service": service},
+        },
+    )
+    _record(
+        "activities",
+        _new_id(),
+        {
+            **base,
+            "kind": "email",
+            "body": "Rendelés a merengo.eu oldalról\n\n" + summary(order),
+            "at": at,
+            "related": {"type": "deal", "id": deal_id},
+        },
+    )
+    CrmLink.objects.create(
+        collection=LINK_COLLECTION, record_id=deal_id, object_id=order.pk, extra={"contactId": contact_id}
+    )
+    return deal_id
+
+
+def _send_push(order, deal_id):
+    payload = {
+        "title": "Új Merengő-rendelés",
+        "body": f"{order.name} · {order.get_occasion_display()}",
+        "url": f"/deals?id={deal_id}",
+        "tag": f"merengo-{order.pk}",
+    }
+    push.send(payload, push.quote_subscriptions())
+
+
+def _send_email(order):
+    recipient = settings.QUOTE_NOTIFY_EMAIL
+    if not recipient or not settings.EMAIL_HOST:
+        return
+    EmailMessage(
+        subject=f"Új Merengő-rendelés: {order.name} ({order.get_occasion_display()})",
+        body=summary(order),
+        to=[recipient],
+        reply_to=[order.email],
+    ).send(fail_silently=False)
+
+
+def _quietly(what, order, call, *args):
+    try:
+        return call(*args)
+    except Exception:  # noqa: BLE001 - the order is saved either way
+        logger.exception("%s failed for Merengő order %s", what, order.pk)
+        return None
+
+
+def announce(order, *, run_async=True):
+    deal_id = _quietly("CRM import", order, add_to_crm, order)
+
+    def run():
+        if deal_id:
+            _quietly("Push notification", order, _send_push, order, deal_id)
+        _quietly("E-mail notification", order, _send_email, order)
+
+    if run_async:
+        threading.Thread(target=run, daemon=True).start()
+    else:
+        run()

@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "certificates",
     "sitecheck",
     "crm",
+    "merengo",
     "nested_admin",  # nested admin
 ]
 
@@ -274,10 +275,27 @@ EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "False" if EMAIL_USE_SSL else "True")
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "20"))
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "SynelWeb <noreply@synelweb.hu>")
 
+# --- Merengő orders (merengo.eu, see merengo/README.md) ---
+# The site that may call /api/merengo/ (and nothing else here).
+MERENGO_ORIGINS = [o.strip() for o in os.getenv("MERENGO_ORIGINS", "https://merengo.eu").split(",") if o.strip()]
+# Where this server's admin is reached, for the links in the notifications.
+MERENGO_ADMIN_URL = os.getenv("MERENGO_ADMIN_URL", "https://api.synelweb.hu")
+# What one order may hold. The sizes also depend on the Cloudinary plan.
+MERENGO_MAX_IMAGES = int(os.getenv("MERENGO_MAX_IMAGES", "30"))
+MERENGO_MAX_AUDIOS = int(os.getenv("MERENGO_MAX_AUDIOS", "5"))
+MERENGO_MAX_IMAGE_MB = int(os.getenv("MERENGO_MAX_IMAGE_MB", "10"))
+MERENGO_MAX_AUDIO_MB = int(os.getenv("MERENGO_MAX_AUDIO_MB", "20"))
+# Days until an unsent order expires, and until a finished one loses its files.
+MERENGO_DRAFT_DAYS = int(os.getenv("MERENGO_DRAFT_DAYS", "2"))
+MERENGO_KEEP_DAYS = int(os.getenv("MERENGO_KEEP_DAYS", "30"))
+
 REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         # Per IP: enough for someone fixing a typo, not for a spam run.
         "quote_requests": os.getenv("QUOTE_THROTTLE_RATE", "5/hour"),
+        # Starting a Merengő order: per visitor, and for everyone together.
+        "merengo_orders": os.getenv("MERENGO_ORDER_RATE", "5/hour"),
+        "merengo_orders_global": os.getenv("MERENGO_ORDER_GLOBAL_RATE", "30/day"),
         # Each website check calls Google PageSpeed Insights (slow, quota)
         # and fetches the checked site: per visitor a minute, an hour and a
         # day, and a ceiling for everyone together (sitecheck/throttles.py).

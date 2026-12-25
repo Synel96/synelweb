@@ -1,0 +1,36 @@
+# Merengő-rendelések (`/api/merengo/`)
+
+A merengo.eu rendelési oldala ide küldi a rendeléseket, bejelentkezés nélkül.
+Külön app: a Synelweb többi részéből csak a CRM-et és a Cloudinary-fiókot használja.
+
+## Menete
+
+1. `POST orders/` – üres rendelés, `{ id, token, limits }`. A többi hívás
+   törzsében ott kell lennie a `token`-nek; a szerver csak a hashét tárolja.
+2. `POST orders/<id>/files/` (`kind`: `image` | `audio`, `name`, `size`) –
+   aláírás **egyetlen** fájlhoz. A böngésző az `upload.fields` mezőkkel és a
+   fájllal közvetlenül az `upload.url` címre tölt fel.
+   `POST orders/<id>/files/<n>/remove/` törli.
+3. `POST orders/<id>/submit/` – az űrlap és a fájlok (`files: [{ id, note }]`).
+   A szerver ekkor kérdezi le a Cloudinarytól, mi érkezett meg valójában.
+
+Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_images`,
+`already_sent`, `expired`, `unavailable`.
+
+## Adatvédelem
+
+- A fájlok „authenticated” típusúak: nincs nyilvános címük. Az adminból nyíló
+  link 10 percig él.
+- A történet és a levél csak az adminban látszik; a CRM, az értesítés és az
+  e-mail csak hivatkozik a rendelésre.
+- Naponta fut a `clean_merengo_files`: a lezárt (átadott vagy lemondott)
+  rendelések fájljait 30 nap után törli, az el nem küldött rendeléseket
+  mindenestül 3 nap után. Egy rendelés törlése a fájljait is törli.
+
+## Beállítások (mind elhagyható)
+
+`MERENGO_ORIGINS`, `MERENGO_ADMIN_URL`, `MERENGO_MAX_IMAGES`, `MERENGO_MAX_AUDIOS`,
+`MERENGO_MAX_IMAGE_MB`, `MERENGO_MAX_AUDIO_MB`, `MERENGO_DRAFT_DAYS`,
+`MERENGO_KEEP_DAYS`, `MERENGO_ORDER_RATE`, `MERENGO_ORDER_GLOBAL_RATE`
+
+Értesítés oda megy, ahová az ajánlatkéréseké (`QUOTE_NOTIFY_EMAIL`, CRM push).

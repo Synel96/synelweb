@@ -1,0 +1,426 @@
+from datetime import timedelta
+from unittest import mock
+
+from cloudinary.utils import api_sign_request
+from django.contrib.auth import get_user_model
+from django.core import mail
+from django.core.cache import cache
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+from rest_framework.test import APITestCase
+
+from crm.models import CrmRecord
+
+from . import cleanup, storage
+from .models import Order, OrderFile
+from .notifications import announce
+
+URL = "/api/merengo/orders/"
+ORIGIN = "https://merengo.eu"
+MB = 1024 * 1024
+ACCOUNT = {"CLOUD_NAME": "test-cloud", "API_KEY": "123", "API_SECRET": "top-secret"}
+
+FORM = {
+    "name": "Teszt Elek",
+    "email": "teszt@pelda.hu",
+    "phone": "",
+    "occasion": "valentin",
+    "neededBy": None,
+    "recipient": "A páromnak",
+    "story": "Egy tóparton ismerkedtünk meg, egy esős délutánon.",
+    "letter": "Szeretlek!",
+    "consent": True,
+}
+
+
+@override_settings(CLOUDINARY_STORAGE=ACCOUNT)
+class OrderTestCase(APITestCase):
+    def setUp(self):
+        cache.clear()
+        for name in ("resources", "delete_resources_by_prefix"):
+            patcher = mock.patch(f"cloudinary.api.{name}")
+            setattr(self, name, patcher.start())
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch("cloudinary.uploader.destroy")
+        self.destroy = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch("merengo.views.announce")
+        self.announce = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.arrived = {}
+        self.resources.side_effect = lambda resource_type, **kwargs: {
+            "resources": self.arrived.get(resource_type, [])
+        }
+
+    def post(self, url, data=None, **headers):
+        # secure: production settings redirect plain HTTP to HTTPS.
+        return self.client.post(url, data or {}, format="json", secure=True, **headers)
+
+    def start(self):
+        body = self.post(URL).json()
+        self.token = body["token"]
+        self.url = f"{URL}{body['id']}/"
+        return Order.objects.get(public_id=body["id"])
+
+    def add(self, kind="image", size=MB, arrives=True, real_size=None):
+        response = self.post(
+            f"{self.url}files/", {"token": self.token, "kind": kind, "name": f"a.{kind}", "size": size}
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        body = response.json()
+        if arrives:
+            self.arrived.setdefault("image" if kind == "image" else "video", []).append(
+                {
+                    "public_id": body["upload"]["fields"]["public_id"],
+                    "format": "jpg" if kind == "image" else "mp3",
+                    "bytes": real_size or size,
+                }
+            )
+        return body
+
+    def submit(self, files, **changes):
+        payload = {**FORM, "token": self.token, "files": files, **changes}
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.post(f"{self.url}submit/", payload)
+
+
+class UploadTests(OrderTestCase):
+    def test_start_gives_a_token_and_stores_only_its_hash(self):
+        order = self.start()
+        self.assertEqual(order.status, "draft")
+        self.assertNotIn(self.token, order.token_hash)
+        self.assertTrue(order.owned_by(self.token))
+
+    @override_settings(CLOUDINARY_STORAGE={})
+    def test_start_without_storage(self):
+        response = self.post(URL)
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(Order.objects.exists())
+
+    def test_upload_is_signed_for_one_private_file(self):
+        order = self.start()
+        upload = self.add()["upload"]
+        fields = upload["fields"]
+        self.assertEqual(upload["url"], "https://api.cloudinary.com/v1_1/test-cloud/image/upload")
+        self.assertEqual(fields["type"], "authenticated")
+        self.assertEqual(fields["overwrite"], "false")
+        self.assertTrue(fields["public_id"].startswith(f"merengo/{order.public_id}/"))
+        signed = {k: v for k, v in fields.items() if k not in ("api_key", "signature")}
+        self.assertEqual(fields["signature"], api_sign_request(signed, "top-secret"))
+        self.assertNotIn("top-secret", str(upload))
+
+    def test_sound_is_uploaded_as_sound(self):
+        self.start()
+        upload = self.add("audio")["upload"]
+        self.assertTrue(upload["url"].endswith("/video/upload"))
+        self.assertNotIn("mp4", upload["fields"]["allowed_formats"])
+
+    def test_nothing_works_without_the_token(self):
+        self.start()
+        file = self.add()
+        paths = ("files/", f"files/{file['id']}/remove/", "submit/")
+        for path in paths:
+            for token in ("wrong", None, 5):
+                with self.subTest(path=path, token=token):
+                    self.assertEqual(self.post(self.url + path, {"token": token}).status_code, 404)
+        self.destroy.assert_not_called()
+
+    def test_a_token_only_opens_its_own_order(self):
+        self.start()
+        others = self.url
+        self.start()
+        response = self.post(f"{others}files/", {"token": self.token, "kind": "image", "name": "a", "size": 1})
+        self.assertEqual(response.status_code, 404)
+
+    def test_a_file_of_another_order_cannot_be_removed(self):
+        self.start()
+        theirs = self.add()
+        self.start()
+        self.post(f"{self.url}files/{theirs['id']}/remove/", {"token": self.token})
+        self.assertTrue(OrderFile.objects.filter(pk=theirs["id"]).exists())
+        self.destroy.assert_not_called()
+
+    def test_limits(self):
+        self.start()
+        file = {"token": self.token, "kind": "audio", "name": "a.mp3", "size": 21 * MB}
+        response = self.post(f"{self.url}files/", file)
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "too_large"))
+        for _ in range(5):
+            self.add("audio")
+        response = self.post(f"{self.url}files/", {**file, "size": 1})
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "too_many"))
+        self.add("image")
+
+    @override_settings(MERENGO_MAX_IMAGES=1, MERENGO_MAX_AUDIOS=0)
+    def test_removing_frees_a_place_but_not_forever(self):
+        self.start()
+        for _ in range(3):
+            file = self.add()
+            self.post(f"{self.url}files/{file['id']}/remove/", {"token": self.token})
+        self.assertEqual(self.destroy.call_count, 3)
+        response = self.post(
+            f"{self.url}files/", {"token": self.token, "kind": "image", "name": "a", "size": 1}
+        )
+        self.assertEqual(response.json()["code"], "too_many")
+
+    def test_an_old_draft_takes_no_more_files(self):
+        order = self.start()
+        Order.objects.filter(pk=order.pk).update(created_at=timezone.now() - timedelta(days=2, minutes=1))
+        response = self.post(
+            f"{self.url}files/", {"token": self.token, "kind": "image", "name": "a", "size": 1}
+        )
+        self.assertEqual((response.status_code, response.json()["code"]), (410, "expired"))
+
+    def test_starting_is_limited_per_visitor(self):
+        for _ in range(5):
+            self.assertEqual(self.post(URL, HTTP_FLY_CLIENT_IP="1.1.1.1").status_code, 201)
+        # A made-up forwarding header does not get around it.
+        blocked = self.post(URL, HTTP_FLY_CLIENT_IP="1.1.1.1", HTTP_X_FORWARDED_FOR="9.9.9.9")
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(self.post(URL, HTTP_FLY_CLIENT_IP="2.2.2.2").status_code, 201)
+
+
+class SubmitTests(OrderTestCase):
+    def test_submit(self):
+        order = self.start()
+        image, song = self.add(), self.add("audio")
+        response = self.submit([{"id": image["id"]}, {"id": song["id"], "note": "A tóparthoz"}])
+        self.assertEqual(response.status_code, 200, response.content)
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.name, order.occasion), ("new", "Teszt Elek", "valentin"))
+        self.assertIsNotNone(order.submitted_at)
+        saved = order.files.get(kind="audio")
+        self.assertEqual((saved.note, saved.format, saved.size), ("A tóparthoz", "mp3", MB))
+        self.announce.assert_called_once()
+
+        # The first answer got lost: sending again is fine and changes nothing.
+        self.assertEqual(self.submit([{"id": image["id"]}], name="Más Valaki").status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual(order.name, "Teszt Elek")
+        self.announce.assert_called_once()
+        response = self.post(
+            f"{self.url}files/", {"token": self.token, "kind": "image", "name": "a", "size": 1}
+        )
+        self.assertEqual((response.status_code, response.json()["code"]), (409, "already_sent"))
+
+    def test_required_fields(self):
+        order = self.start()
+        files = [{"id": self.add()["id"]}]
+        for change in (
+            {"consent": False},
+            {"name": ""},
+            {"email": "nem-email"},
+            {"occasion": "nincs-ilyen"},
+            {"story": "rövid"},
+            {"neededBy": "2020-01-01"},
+            {"files": []},
+        ):
+            with self.subTest(change=change):
+                payload = {"files": files, **change}
+                response = self.submit(**payload)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(next(iter(change)), response.json())
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.name), ("draft", ""))
+
+    def test_a_file_that_never_arrived(self):
+        self.start()
+        there, lost = self.add(), self.add(arrives=False)
+        response = self.submit([{"id": there["id"]}, {"id": lost["id"]}])
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"code": "files_missing", "files": [lost["id"]]})
+        # Without it the order goes through.
+        self.assertEqual(self.submit([{"id": there["id"]}]).status_code, 200)
+        self.assertEqual(OrderFile.objects.count(), 1)
+
+    def test_a_file_larger_than_it_said_is_deleted(self):
+        order = self.start()
+        fine, huge = self.add(), self.add(real_size=11 * MB)
+        response = self.submit([{"id": fine["id"]}, {"id": huge["id"]}])
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "too_large"))
+        self.destroy.assert_called_once()
+        self.assertEqual([f.pk for f in order.files.all()], [fine["id"]])
+        order.refresh_from_db()
+        self.assertEqual(order.status, "draft")
+
+    def test_needs_a_picture(self):
+        self.start()
+        response = self.submit([{"id": self.add("audio")["id"]}])
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "no_images"))
+
+    def test_cloudinary_down(self):
+        order = self.start()
+        file = self.add()
+        self.resources.side_effect = RuntimeError("down")
+        with self.assertLogs("merengo.views", "ERROR"):
+            response = self.submit([{"id": file["id"]}])
+        self.assertEqual((response.status_code, response.json()["code"]), (503, "unavailable"))
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.files.count()), ("draft", 1))
+
+    def test_honeypot(self):
+        order = self.start()
+        response = self.submit([{"id": self.add()["id"]}], company="Bot Kft.")
+        self.assertEqual(response.status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual(order.status, "draft")
+        self.announce.assert_not_called()
+
+
+class CorsTests(OrderTestCase):
+    def preflight(self, path):
+        return self.client.options(
+            path,
+            secure=True,
+            HTTP_ORIGIN=ORIGIN,
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD="POST",
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type",
+        )
+
+    def test_merengo_may_only_order(self):
+        self.assertEqual(self.preflight(URL).headers.get("Access-Control-Allow-Origin"), ORIGIN)
+        self.assertEqual(self.post(URL, HTTP_ORIGIN=ORIGIN).headers["Access-Control-Allow-Origin"], ORIGIN)
+        for path in ("/crm-api/auth/me/", "/api/quote-requests/"):
+            self.assertNotIn("Access-Control-Allow-Origin", self.preflight(path).headers)
+
+    def test_others_may_not(self):
+        response = self.post(URL, HTTP_ORIGIN="https://masik.example")
+        self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+
+
+class CleanupTests(OrderTestCase):
+    def order(self, status, days, **fields):
+        order, _ = Order.start()
+        OrderFile.objects.create(order=order, kind="image", cloud_id=f"x/{order.pk}", name="a.jpg")
+        then = timezone.now() - timedelta(days=days)
+        Order.objects.filter(pk=order.pk).update(
+            **{"status": status, "created_at": then, "submitted_at": then, **fields}
+        )
+        return order
+
+    def test_what_is_deleted(self):
+        ago = timezone.now() - timedelta(days=31)
+        old = self.order("delivered", 60, finished_at=ago)
+        cancelled = self.order("cancelled", 60, finished_at=ago)
+        abandoned = self.order("draft", 4, submitted_at=None)
+        kept = [
+            self.order("delivered", 60, finished_at=timezone.now() - timedelta(days=29)),
+            self.order("new", 400),
+            self.order("in_progress", 400),
+            self.order("draft", 1, submitted_at=None),
+            self.order("draft", 400),  # sent in, then set back by mistake
+        ]
+        self.assertEqual(cleanup.clean(), 3)
+        for order in (old, cancelled):
+            order.refresh_from_db()
+            self.assertEqual(order.files.count(), 0)
+            self.assertIsNotNone(order.files_deleted_at)
+        self.assertFalse(Order.objects.filter(pk=abandoned.pk).exists())
+        self.assertTrue(all(order.files.count() == 1 for order in kept))
+        prefixes = {call.args[0] for call in self.delete_resources_by_prefix.call_args_list}
+        self.assertEqual(prefixes, {storage.folder(o) for o in (old, cancelled, abandoned)})
+        types = {call.kwargs["resource_type"] for call in self.delete_resources_by_prefix.call_args_list}
+        self.assertEqual(types, {"image", "video"})
+        self.assertEqual(cleanup.clean(), 0)
+
+    def test_a_failure_is_tried_again(self):
+        order = self.order("draft", 4, submitted_at=None)
+        self.delete_resources_by_prefix.side_effect = RuntimeError("down")
+        with self.assertLogs("merengo.cleanup", "ERROR"):
+            self.assertEqual(cleanup.clean(), 0)
+        self.assertEqual(order.files.count(), 1)
+        self.delete_resources_by_prefix.side_effect = None
+        self.assertEqual(cleanup.clean(), 1)
+
+    def test_the_clock_starts_when_the_order_is_finished(self):
+        order, _ = Order.start()
+        order.status = "delivered"
+        order.save()
+        self.assertIsNotNone(order.finished_at)
+        order.status = "in_progress"
+        order.save()
+        self.assertIsNone(order.finished_at)
+
+
+class AdminTests(OrderTestCase):
+    def setUp(self):
+        super().setUp()
+        users = get_user_model().objects
+        self.admin = users.create_superuser("admin", password="x")
+        self.staff = users.create_user("staff", password="x", is_staff=True)
+        self.item, _ = Order.start()
+        self.item.name, self.item.status = "Teszt Elek", "new"
+        self.item.save()
+        self.file = OrderFile.objects.create(
+            order=self.item, kind="image", cloud_id="merengo/a/b", name="<b>.jpg", format="jpg"
+        )
+        self.link = reverse("admin:merengo_file", args=[self.file.pk])
+
+    def test_page_lists_the_files(self):
+        self.client.force_login(self.admin)
+        page = self.client.get(reverse("admin:merengo_order_change", args=[self.item.pk]), secure=True)
+        self.assertContains(page, self.link)
+        self.assertContains(page, "&lt;b&gt;.jpg")
+
+    def test_file_opens_for_ten_minutes_and_only_for_the_permitted(self):
+        self.assertIn("/login/", self.client.get(self.link, secure=True).headers["Location"])
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(self.link, secure=True).status_code, 403)
+        self.client.force_login(self.admin)
+        response = self.client.get(self.link, secure=True)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("api.cloudinary.com", response.headers["Location"])
+        self.assertIn("expires_at=", response.headers["Location"])
+        self.assertNotIn("top-secret", response.headers["Location"])
+
+    def test_deleting_an_order_deletes_its_files(self):
+        self.client.force_login(self.admin)
+        url = reverse("admin:merengo_order_delete", args=[self.item.pk])
+        self.client.post(url, {"post": "yes"}, secure=True)
+        self.assertFalse(Order.objects.exists())
+        self.assertEqual(self.delete_resources_by_prefix.call_count, 2)
+
+
+@override_settings(EMAIL_HOST="smtp.example", QUOTE_NOTIFY_EMAIL="en@pelda.hu")
+class NotificationTests(TestCase):
+    def setUp(self):
+        self.order, _ = Order.start()
+        for name in ("name", "email", "occasion", "story", "letter"):
+            setattr(self.order, name, FORM[name])
+        self.order.status, self.order.submitted_at = "new", timezone.now()
+        self.order.save()
+
+    def test_crm_push_and_email_without_the_private_parts(self):
+        with mock.patch("crm.push.send") as send:
+            announce(self.order, run_async=False)
+            announce(self.order, run_async=False)
+        deal = CrmRecord.objects.get(collection="deals")
+        contact = CrmRecord.objects.get(collection="contacts")
+        activity = CrmRecord.objects.get(collection="activities")
+        self.assertEqual(deal.data["title"], "Merengő – Valentin-nap – Teszt Elek")
+        self.assertEqual(deal.data["contactId"], contact.record_id)
+        self.assertEqual(contact.data["tags"], ["Merengő"])
+        self.assertIn(f"/admin/merengo/order/{self.order.pk}/change/", activity.data["body"])
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0]["title"], "Új Merengő-rendelés")
+        self.assertEqual(mail.outbox[0].reply_to, ["teszt@pelda.hu"])
+        for text in (activity.data["body"], mail.outbox[0].body, str(send.call_args)):
+            self.assertNotIn(FORM["story"], text)
+            self.assertNotIn(FORM["letter"], text)
+
+    def test_known_contact_is_reused(self):
+        CrmRecord.objects.create(
+            collection="contacts", record_id="c1", data={"id": "c1", "email": "TESZT@pelda.hu"}
+        )
+        with mock.patch("crm.push.send"):
+            announce(self.order, run_async=False)
+        self.assertEqual(CrmRecord.objects.get(collection="deals").data["contactId"], "c1")
+
+    def test_one_failing_does_not_stop_the_others(self):
+        with (
+            mock.patch("merengo.notifications.add_to_crm", side_effect=RuntimeError),
+            self.assertLogs("merengo.notifications", "ERROR"),
+        ):
+            announce(self.order, run_async=False)
+        self.assertEqual(len(mail.outbox), 1)

@@ -1,0 +1,108 @@
+import hashlib
+import secrets
+import uuid
+
+from django.db import models
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare
+
+
+def _hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class Order(models.Model):
+    """An order from merengo.eu, placed without an account.
+
+    It starts as a draft, so files can be uploaded to it; whoever started it
+    holds its token (only a hash is kept here). Sending it in fills in the rest.
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Félbehagyott"
+        NEW = "new", "Új"
+        IN_PROGRESS = "in_progress", "Készül"
+        DELIVERED = "delivered", "Átadva"
+        CANCELLED = "cancelled", "Lemondva"
+
+    class Occasion(models.TextChoices):
+        VALENTINE = "valentin", "Valentin-nap"
+        ANNIVERSARY = "evfordulo", "Évforduló"
+        BIRTHDAY = "szuletesnap", "Születésnap"
+        CHRISTMAS = "karacsony", "Karácsony"
+        OTHER = "egyeb", "Más alkalom"
+
+    FINISHED = (Status.DELIVERED, Status.CANCELLED)
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    token_hash = models.CharField(max_length=64, editable=False)
+    status = models.CharField(
+        "Állapot", max_length=12, choices=Status.choices, default=Status.DRAFT, db_index=True
+    )
+    # Every upload permission given out, also for files removed since.
+    uploads_signed = models.PositiveIntegerField(default=0, editable=False)
+
+    name = models.CharField("Név", max_length=120, blank=True)
+    email = models.EmailField("E-mail", blank=True)
+    phone = models.CharField("Telefon", max_length=40, blank=True)
+    occasion = models.CharField("Alkalom", max_length=12, choices=Occasion.choices, blank=True)
+    needed_by = models.DateField("Mikorra kell", null=True, blank=True)
+    recipient = models.CharField("Kinek szól", max_length=200, blank=True)
+    story = models.TextField("Történetek", blank=True)
+    letter = models.TextField("A levél szövege", blank=True)
+    consent = models.BooleanField("Adatkezelési hozzájárulás", default=False)
+
+    created_at = models.DateTimeField("Elkezdve", auto_now_add=True)
+    submitted_at = models.DateTimeField("Beérkezett", null=True, blank=True)
+    finished_at = models.DateTimeField("Lezárva", null=True, blank=True)
+    files_deleted_at = models.DateTimeField("Fájlok törölve", null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Rendelés"
+        verbose_name_plural = "Rendelések"
+
+    def __str__(self):
+        return f"{self.name or 'Névtelen'} – {self.get_occasion_display() or 'félbehagyott'}"
+
+    @classmethod
+    def start(cls):
+        """A new draft and the token that its owner needs for everything after."""
+        token = secrets.token_urlsafe(32)
+        return cls.objects.create(token_hash=_hash(token)), token
+
+    def owned_by(self, token):
+        return isinstance(token, str) and constant_time_compare(self.token_hash, _hash(token))
+
+    def save(self, *args, **kwargs):
+        # The files are deleted a while after this (see cleanup.py).
+        if self.status not in self.FINISHED:
+            self.finished_at = None
+        elif self.finished_at is None:
+            self.finished_at = timezone.now()
+        super().save(*args, **kwargs)
+
+
+class OrderFile(models.Model):
+    """A photo or a song of an order: private at Cloudinary, only listed here."""
+
+    class Kind(models.TextChoices):
+        IMAGE = "image", "Kép"
+        AUDIO = "audio", "Zene"
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="files")
+    kind = models.CharField("Típus", max_length=5, choices=Kind.choices)
+    cloud_id = models.CharField(max_length=200, unique=True, editable=False)
+    name = models.CharField("Fájlnév", max_length=200)
+    note = models.CharField("Megjegyzés", max_length=300, blank=True)
+    # Known once Cloudinary has confirmed the file, when the order is sent in.
+    format = models.CharField("Formátum", max_length=10, blank=True)
+    size = models.PositiveBigIntegerField("Méret", default=0)
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = "Fájl"
+        verbose_name_plural = "Fájlok"
+
+    def __str__(self):
+        return self.name

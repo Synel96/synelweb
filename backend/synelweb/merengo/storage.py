@@ -1,0 +1,98 @@
+"""The customers' files at Cloudinary.
+
+They are uploaded straight from the browser, each with a signature for one
+exact file, and stored as "authenticated": without a public address, so they
+open only through a short-lived link made here.
+"""
+
+import time
+
+import cloudinary.api
+import cloudinary.uploader
+from cloudinary.utils import api_sign_request, private_download_url
+
+from crm.views import cloudinary_credentials
+
+FOLDER = "merengo"
+TYPE = "authenticated"
+LINK_SECONDS = 600
+# Cloudinary keeps sound among the videos.
+RESOURCE_TYPES = {"image": "image", "audio": "video"}
+FORMATS = {
+    "image": "jpg,jpeg,png,webp,avif,heic,heif",
+    "audio": "mp3,m4a,aac,wav,ogg,flac",
+}
+
+
+def _account():
+    cloud_name, api_key, api_secret = cloudinary_credentials()
+    return {"cloud_name": cloud_name, "api_key": api_key, "api_secret": api_secret}
+
+
+def is_configured():
+    return all(_account().values())
+
+
+def folder(order):
+    return f"{FOLDER}/{order.public_id}/"
+
+
+def sign_upload(file):
+    """What the browser needs to upload this one file, valid for an hour."""
+    account = _account()
+    params = {
+        "public_id": file.cloud_id,
+        "type": TYPE,
+        "allowed_formats": FORMATS[file.kind],
+        # A signature cannot be used again to swap the file for another.
+        "overwrite": "false",
+        "timestamp": str(int(time.time())),
+    }
+    return {
+        "url": f"https://api.cloudinary.com/v1_1/{account['cloud_name']}/{RESOURCE_TYPES[file.kind]}/upload",
+        "fields": {
+            **params,
+            "api_key": account["api_key"],
+            "signature": api_sign_request(params, account["api_secret"]),
+        },
+    }
+
+
+def uploaded(order):
+    """What really arrived for an order: {cloud_id: {"format", "bytes"}}."""
+    found = {}
+    for resource_type in RESOURCE_TYPES.values():
+        page = cloudinary.api.resources(
+            resource_type=resource_type, type=TYPE, prefix=folder(order), max_results=500, **_account()
+        )
+        for item in page.get("resources", []):
+            found[item["public_id"]] = {
+                "format": item.get("format") or "",
+                "bytes": item.get("bytes") or 0,
+            }
+    return found
+
+
+def delete_file(file):
+    cloudinary.uploader.destroy(
+        file.cloud_id, resource_type=RESOURCE_TYPES[file.kind], type=TYPE, invalidate=True, **_account()
+    )
+
+
+def delete_all(order):
+    """Delete everything uploaded to an order, also what never got listed."""
+    for resource_type in RESOURCE_TYPES.values():
+        cloudinary.api.delete_resources_by_prefix(
+            folder(order), resource_type=resource_type, type=TYPE, invalidate=True, **_account()
+        )
+
+
+def private_link(file):
+    return private_download_url(
+        file.cloud_id,
+        file.format,
+        resource_type=RESOURCE_TYPES[file.kind],
+        type=TYPE,
+        expires_at=int(time.time()) + LINK_SECONDS,
+        **_account(),
+    )
