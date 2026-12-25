@@ -19,6 +19,7 @@ from crm.models import CrmLink, CrmRecord
 from crm.quotes import _new_id, _record, _split_name
 
 from .models import FIGURES_INCLUDED, PLACES_INCLUDED
+from .prices import price_text
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,9 @@ def summary(order):
             f"Személyek: {people}",
             f"Kisállatok: {pets}",
             f"Fájlok: {count['memory']} emlékkép, {count['place']} kép a helyszínekről, "
-            f"{count['model']} kép emberekről, állatokról, {count['audio']} zene",
+            f"{count['model']} kép emberekről, állatokról, {count['audio']} saját zene",
+            f"Jogdíjmentes zenék: {bool(order.scene_music) + sum(bool(p.get('music')) for p in order.places)}",
+            f"Ár: {price_text(order.price) or '-'}",
             f"QR-kártya: {order.get_card_display() or '-'}",
             f"Referenciaként megmutatható: {'igen' if order.reference else 'nem'}",
             "",
@@ -100,7 +103,7 @@ def add_to_crm(order):
         {
             **base,
             "title": f"{service} – {order.name}",
-            "value": 0,
+            "value": order.price.get("total", 0),
             "stageId": settings.CRM_QUOTE_STAGE,
             "contactId": contact_id,
             "companyId": None,

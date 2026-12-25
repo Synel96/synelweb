@@ -15,6 +15,7 @@ from crm.models import CrmRecord
 from . import cleanup, storage
 from .models import Order, OrderFile
 from .notifications import announce, summary
+from .prices import price_of
 
 URL = "/api/merengo/orders/"
 ORIGIN = "https://merengo.eu"
@@ -219,6 +220,39 @@ class SubmitTests(OrderTestCase):
         )
         self.assertEqual((response.status_code, response.json()["code"]), (409, "already_sent"))
 
+    def test_price_and_music(self):
+        order = self.start()
+        image = self.add()
+        place = {**FORM["places"][0], "music": "satie-gymnopedie"}
+        figures = [{"kind": "pet", "name": "Bodri", "about": "Fehér mancsok."}] * 2
+        files = [{"id": image["id"]}]
+        files += [{"id": self.add("place")["id"], "place": i} for i in (1, 2, 3, 4)]
+        files += [{"id": self.add("model")["id"], "figure": i} for i in (1, 2)]
+        response = self.submit(
+            files,
+            place=False,
+            prices="2026-12",
+            places=[place] * 4,
+            figures=figures,
+            sceneMusic="csendes-ej",
+            price={"total": 1},
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        order.refresh_from_db()
+        self.assertEqual((order.scene_music, order.places[3]["music"]), ("csendes-ej", "satie-gymnopedie"))
+        self.assertEqual(
+            order.price,
+            {
+                "lines": [
+                    {"name": "Alapcsomag", "amount": 12_500},
+                    {"name": "2 további helyszín", "amount": 5_000},
+                    {"name": "1 további kisállat", "amount": 2_000},
+                ],
+                "total": 19_500,
+                "atLeast": False,
+            },
+        )
+
     def test_required_fields(self):
         order = self.start()
         files = [{"id": self.add()["id"]}]
@@ -229,6 +263,9 @@ class SubmitTests(OrderTestCase):
             {"occasion": "nincs-ilyen"},
             {"scene": ""},
             {"card": "ufo"},
+            {"prices": "1999"},
+            {"sceneMusic": "sláger"},
+            {"places": [{**FORM["places"][0], "music": "sláger"}]},
             {"sceneIdea": "rövid", "scene": "egyedi"},
             {"sceneTitle": " "},
             {"sceneTitle": "a" * 41},
@@ -503,6 +540,7 @@ class NotificationTests(TestCase):
         for name in ("name", "email", "occasion", "scene", "card", "places", "letter"):
             setattr(self.order, name, FORM[name])
         self.order.scene_title = FORM["sceneTitle"]
+        self.order.price = price_of("2026-12", "egyedi", [], [])
         self.order.status, self.order.submitted_at = "new", timezone.now()
         self.order.save()
 
@@ -519,6 +557,8 @@ class NotificationTests(TestCase):
         self.assertIn(f"/merengo?id=mo-{self.order.pk}", activity.data["body"])
         self.assertEqual(send.call_args.args[0]["url"], f"/merengo?id=mo-{self.order.pk}")
         self.assertIn("Fő helyszín: Rózsakert", activity.data["body"])
+        self.assertEqual(deal.data["value"], 17_500)
+        self.assertIn("Ár: 17\u00a0500 Ft-tól", activity.data["body"])
         self.assertIn("QR-kártya: Házassági évforduló", activity.data["body"])
         self.assertIn("Referenciaként megmutatható: nem", activity.data["body"])
         send.assert_called_once()

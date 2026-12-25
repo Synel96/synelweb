@@ -2,6 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from .models import FIGURES_INCLUDED, TITLE_LENGTH, Order, OrderFile
+from .prices import PRICES
 
 MAX_PLACES = 5
 MAX_FIGURES = 6
@@ -23,6 +24,7 @@ class SentFileSerializer(serializers.Serializer):
 class PlaceSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=TITLE_LENGTH)
     story = serializers.CharField(min_length=10, max_length=5_000)
+    music = serializers.ChoiceField(choices=Order.Music.choices, required=False, allow_blank=True)
 
 
 class FigureSerializer(serializers.Serializer):
@@ -37,8 +39,12 @@ class SubmitSerializer(serializers.ModelSerializer):
         source="scene_idea", required=False, allow_blank=True, max_length=3_000
     )
     sceneTitle = serializers.CharField(source="scene_title", max_length=TITLE_LENGTH)
+    sceneMusic = serializers.ChoiceField(
+        source="scene_music", choices=Order.Music.choices, required=False, allow_blank=True
+    )
     places = PlaceSerializer(many=True, allow_empty=False, max_length=MAX_PLACES)
     figures = FigureSerializer(many=True, required=False, max_length=MAX_FIGURES)
+    prices = serializers.ChoiceField(choices=list(PRICES), required=False)
     files = SentFileSerializer(many=True, allow_empty=False, max_length=200)
 
     class Meta:
@@ -51,6 +57,7 @@ class SubmitSerializer(serializers.ModelSerializer):
             "scene",
             "sceneIdea",
             "sceneTitle",
+            "sceneMusic",
             "places",
             "figures",
             "neededBy",
@@ -59,6 +66,7 @@ class SubmitSerializer(serializers.ModelSerializer):
             "card",
             "consent",
             "reference",
+            "prices",
             "files",
         ]
         extra_kwargs = {

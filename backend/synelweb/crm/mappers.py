@@ -651,9 +651,14 @@ class MerengoOrderHandler(MappedHandler):
             "scene": obj.get_scene_display(),
             "sceneIdea": obj.scene_idea,
             "sceneTitle": obj.scene_title,
-            "places": obj.places,
+            "sceneMusic": obj.get_scene_music_display(),
+            "places": [
+                {**place, "music": Order.Music(place["music"]).label if place.get("music") else ""}
+                for place in obj.places
+            ],
             "figures": obj.figures,
             "extras": obj.extras(),
+            "price": obj.price or None,
             "letter": obj.letter,
             "card": obj.get_card_display(),
             "reference": obj.reference,

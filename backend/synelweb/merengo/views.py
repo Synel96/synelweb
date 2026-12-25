@@ -26,6 +26,7 @@ from rest_framework.views import APIView
 from . import storage
 from .models import Order, OrderFile
 from .notifications import announce
+from .prices import price_of
 from .serializers import FileRequestSerializer, SubmitSerializer
 from .throttles import OrderGlobalThrottle, OrderVisitorThrottle
 
@@ -159,7 +160,9 @@ class OrderSubmitView(PublicView):
 
         serializer = SubmitSerializer(order, data=request.data)
         serializer.is_valid(raise_exception=True)
-        sent = serializer.validated_data.pop("files")
+        data = serializer.validated_data
+        sent = data.pop("files")
+        prices = data.pop("prices", None)
         notes = {item["id"]: item["note"] for item in sent}
         belongs = {item["id"]: item for item in sent}
 
@@ -207,6 +210,7 @@ class OrderSubmitView(PublicView):
                 return Refused(f"no_{name}_images")
 
         OrderFile.objects.bulk_update(kept, ["note", "place", "figure", "format", "size"])
-        serializer.save(status=Order.Status.NEW, submitted_at=timezone.now())
+        price = price_of(prices, data["scene"], data["places"], data.get("figures", [])) if prices else {}
+        serializer.save(status=Order.Status.NEW, submitted_at=timezone.now(), price=price)
         transaction.on_commit(lambda: announce(order))
         return None

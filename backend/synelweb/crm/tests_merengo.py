@@ -25,7 +25,7 @@ class MerengoTests(CrmApiTestCase):
         super().setUp()
         self.order, _ = Order.start()
         self.order.name, self.order.occasion, self.order.scene = "Teszt Elek", "valentin", "egyedi"
-        self.order.places = [{"title": "Capri", "story": "Itt kezdődött."}] * 3
+        self.order.places = [{"title": "Capri", "story": "Itt kezdődött.", "music": "pachelbel-kanon"}] * 3
         self.order.figures = [{"kind": "pet", "name": "Bodri", "about": "Fehér mancsok."}] * 2
         self.order.status, self.order.submitted_at = "new", timezone.now()
         self.order.save()
@@ -48,6 +48,7 @@ class MerengoTests(CrmApiTestCase):
         self.assertEqual((record["id"], record["dealId"]), (f"mo-{self.order.pk}", "deal1"))
         self.assertEqual(record["extras"], ["egyedi fő helyszín", "1 helyszín", "1 kisállat"])
         self.assertEqual([file["place"] for file in record["files"]], [1, 1])
+        self.assertEqual((record["sceneMusic"], record["places"][0]["music"]), ("", "Pachelbel: Kánon"))
         self.assertNotIn("cloud", str(record))
 
     def test_only_the_status_can_be_changed(self):

@@ -55,3 +55,10 @@ A CRM „Merengő” oldala az `addon:merengo:orders` gyűjteményből olvas (`c
 - `GET /crm-api/merengo/files/<id>/preview/`: kisebb JPG, illetve MP3, a szerveren át (a zene
   tekerhető). A Cloudinary-cím, amiről olvas, nem jár le, ezért nem kerülhet a böngészőbe.
 - `POST /crm-api/merengo/files/<id>/link/`: az eredeti fájl linkje, 10 percig él.
+
+## Prices and music
+
+`prices.py` works out the price; merengo.eu shows the same list (`src/prices.ts`). To
+raise prices, add a new list here, put it live, then switch the site to it. Orders keep
+the price they were sent in with. The ids of the royalty-free music are in
+`Order.Music`, the files on merengo.eu (`public/zene/`).

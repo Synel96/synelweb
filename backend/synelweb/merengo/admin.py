@@ -9,6 +9,7 @@ from django.utils.html import format_html, format_html_join
 from . import storage
 from .cleanup import delete_files
 from .models import Order, OrderFile
+from .prices import price_text
 
 
 @admin.register(Order)
@@ -18,9 +19,9 @@ class OrderAdmin(admin.ModelAdmin):
     search_fields = ("name", "email", "phone", "recipient")
     date_hierarchy = "submitted_at"
     fieldsets = (
-        (None, {"fields": ("status", "occasion", "needed_by", "recipient")}),
+        (None, {"fields": ("status", "occasion", "needed_by", "recipient", "price_shown")}),
         ("Kapcsolat", {"fields": ("name", "email", "phone")}),
-        ("Fő helyszín", {"fields": ("scene", "scene_idea", "scene_title")}),
+        ("Fő helyszín", {"fields": ("scene", "scene_idea", "scene_title", "scene_music")}),
         ("Az emlék", {"fields": ("places_list", "figures_list", "letter", "card", "files_list")}),
         (
             "Adatkezelés",
@@ -39,10 +40,22 @@ class OrderAdmin(admin.ModelAdmin):
     def file_count(self, obj):
         return obj.files.count()
 
+    @admin.display(description="Ár")
+    def price_shown(self, obj):
+        return price_text(obj.price) or "-"
+
     @admin.display(description="További helyszínek")
     def places_list(self, obj):
-        rows = [(place["title"], linebreaksbr(place["story"], autoescape=True)) for place in obj.places]
-        return format_html("<ol>{}</ol>", format_html_join("", "<li><strong>{}</strong><br>{}</li>", rows))
+        names = dict(Order.Music.choices)
+        rows = [
+            (
+                place["title"],
+                f" (zene: {names[place['music']]})" if place.get("music") else "",
+                linebreaksbr(place["story"], autoescape=True),
+            )
+            for place in obj.places
+        ]
+        return format_html("<ol>{}</ol>", format_html_join("", "<li><strong>{}</strong>{}<br>{}</li>", rows))
 
     @admin.display(description="Emberek és kisállatok")
     def figures_list(self, obj):

@@ -58,6 +58,17 @@ class Order(models.Model):
         CHRISTMAS = "karacsony", "Karácsony"
         OTHER = "egyeb", "Bármilyen alkalom"
 
+    class Music(models.TextChoices):
+        """Royalty-free music offered on merengo.eu (src/music.ts, scripts/music.py there)."""
+
+        BACH = "bach-preludium", "Bach: C-dúr prelúdium"
+        SATIE = "satie-gymnopedie", "Satie: Gymnopédie"
+        PACHELBEL = "pachelbel-kanon", "Pachelbel: Kánon"
+        MOONLIGHT = "beethoven-holdfeny", "Beethoven: Holdfény szonáta"
+        JOY = "beethoven-oromoda", "Beethoven: Örömóda"
+        BIRTHDAY = "szuletesnapi", "Boldog születésnapot"
+        SILENT_NIGHT = "csendes-ej", "Csendes éj"
+
     FINISHED = (Status.DELIVERED, Status.CANCELLED)
 
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
@@ -76,13 +87,19 @@ class Order(models.Model):
     scene_idea = models.TextField("Az egyedi helyszín", blank=True)
     # The words that float above the main scene, as each place has its own.
     scene_title = models.CharField("Felirat a fő helyszín felett", max_length=TITLE_LENGTH, blank=True)
-    places = models.JSONField("További helyszínek", default=list, blank=True)  # [{title, story}]
+    scene_music = models.CharField(
+        "Jogdíjmentes zene a fő helyszínre", max_length=24, choices=Music.choices, blank=True
+    )
+    # [{title, story, music?}], music being royalty-free, as above
+    places = models.JSONField("További helyszínek", default=list, blank=True)
     # Whom to build in 3D, if anyone: [{kind: person | pet, name, about}]
     figures = models.JSONField("Emberek és kisállatok", default=list, blank=True)
     needed_by = models.DateField("Mikorra kell", null=True, blank=True)
     recipient = models.CharField("Kinek szól", max_length=200, blank=True)
     letter = models.TextField("A levél szövege", blank=True)
     card = models.CharField("QR-kártya", max_length=12, choices=Card.choices, blank=True)
+    # What the customer was shown (see prices.py): {lines: [{name, amount}], total, atLeast}
+    price = models.JSONField("Ár", default=dict, blank=True)
     consent = models.BooleanField("Adatkezelési hozzájárulás", default=False)
 
     reference = models.BooleanField("Referenciaként megmutatható", default=False)
