@@ -156,9 +156,6 @@ class OrderSubmitView(PublicView):
         if self.order(request, public_id).status != Order.Status.DRAFT:
             return None  # sent twice, e.g. the first answer got lost
         order = self.draft(request, public_id)
-        # Honeypot filled in: a bot. The draft and its files expire by themselves.
-        if str(request.data.get("company", "")).strip():
-            return None
 
         serializer = SubmitSerializer(order, data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -223,8 +220,6 @@ class WithdrawalView(PublicView):
 
     def post(self, request):
         """Saved first; `receipt` tells whether the e-mail about it has gone out too."""
-        if str(request.data.get("company", "")).strip():
-            return Response({"at": timezone.now(), "receipt": True}, status=status.HTTP_201_CREATED)
         serializer = WithdrawalSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         withdrawal = serializer.save()

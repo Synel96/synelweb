@@ -408,13 +408,13 @@ class SubmitTests(OrderTestCase):
         order.refresh_from_db()
         self.assertEqual((order.status, order.files.count()), ("draft", 2))
 
-    def test_honeypot(self):
+    def test_a_field_filled_in_by_the_browser_does_not_lose_the_order(self):
         order = self.start()
-        response = self.submit([{"id": self.add()["id"]}], company="Bot Kft.")
+        response = self.submit([{"id": self.add()["id"]}], company="Kiss Kft.")
         self.assertEqual(response.status_code, 200)
         order.refresh_from_db()
-        self.assertEqual(order.status, "draft")
-        self.announce.assert_not_called()
+        self.assertEqual(order.status, "new")
+        self.announce.assert_called_once()
 
 
 class CorsTests(OrderTestCase):
@@ -689,10 +689,9 @@ class WithdrawalTests(APITestCase):
             self.assertFalse(self.post().json()["receipt"])
         self.assertEqual(Withdrawal.objects.filter(receipt_sent_at=None).count(), 2)
 
-    def test_refused_when_incomplete_and_ignored_from_bots(self):
+    def test_refused_when_incomplete(self):
         for field in ("name", "email", "contract"):
             self.assertEqual(self.post(**{field: ""}).status_code, 400)
-        self.assertEqual(self.post(company="Bot Kft.").status_code, 201)
         self.assertFalse(Withdrawal.objects.exists())
 
     def test_kept_for_five_years(self):
