@@ -74,7 +74,7 @@ class MerengoSource(sources.Source):
         # An offer sent again meanwhile must not be paid as well.
         sources.after_commit(checkout.cancel, payments_of(order))
         sources.after_commit(confirm_payment, order)
-        sources.after_commit(sources.tell_owner, "Merengő: kifizették kártyával", about, path)
+        sources.after_commit(sources.tell_owner, "Merengő: kifizették kártyával", f"{about}. Küldd el a számlát!", path)
 
 
 sources.register(Payment.Source.MERENGO, MerengoSource())

@@ -4,6 +4,7 @@
    what they need to pay it. Paying is how they accept it.
 2. paid: once the money is here. Confirms the contract, together with the terms.
    Paid by card, this happens by itself (see card.py).
+3. invoice: noted once we have sent the invoice, which is made elsewhere.
 """
 
 import logging
@@ -123,3 +124,21 @@ class PaidView(OrderActionView):
             mark_paid(order, how)
         checkout.cancel(card.payments_of(order))
         return Response({"sent": confirm_payment(order)})
+
+
+class InvoiceView(OrderActionView):
+    def post(self, request, pk):
+        """`sent`: whether the invoice has gone out; false takes back a mistaken press."""
+        sent = request.data.get("sent") if isinstance(request.data, dict) else None
+        if not isinstance(sent, bool):
+            return refused("Hiányzik, hogy elment-e a számla.", 400)
+        with transaction.atomic():
+            order = self.order(pk)
+            if not order.paid_at:
+                return refused("Ezt a rendelést még nem fizették ki.")
+            if sent == bool(order.invoiced_at):
+                return Response({"sent": sent})
+            order.invoiced_at = timezone.now() if sent else None
+            order.save(update_fields=["invoiced_at"])
+        update_deal(order, f"Számla elküldve ({order.number})." if sent else f"A számla mégsem ment el ({order.number}).")
+        return Response({"sent": sent})

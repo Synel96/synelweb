@@ -667,6 +667,7 @@ class MerengoOrderHandler(MappedHandler):
             "workDays": obj.work_days,
             "offeredAt": iso(obj.offered_at),
             "paidAt": iso(obj.paid_at),
+            "invoicedAt": iso(obj.invoiced_at),
             "letter": obj.letter,
             "card": obj.get_card_display(),
             "reference": obj.reference,

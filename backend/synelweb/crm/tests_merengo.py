@@ -216,12 +216,29 @@ class OfferTests(MerengoTestCase):
         for status in ("awaiting", "paid"):
             self.assertFalse(self.upsert(COLLECTION, {**record, "status": status})[0]["ok"])
 
+    def test_invoice(self):
+        self.sign_in()
+        self.offer()
+        self.assertEqual(self.act("invoice", sent=True).status_code, 409)  # not paid yet
+        self.act("paid")
+        self.assertIsNone(self.load()[COLLECTION][0]["invoicedAt"])
+        self.assertEqual(self.act("invoice").status_code, 400)
+        for _ in range(2):
+            self.assertEqual(self.act("invoice", sent=True).json(), {"sent": True})
+        self.assertIsNotNone(self.load()[COLLECTION][0]["invoicedAt"])
+        self.assertEqual(Order.objects.get(pk=self.order.pk).status, "paid")
+        # The offer, the payment and the invoice, once each
+        self.assertEqual(CrmRecord.objects.filter(collection="activities").count(), 3)
+        self.act("invoice", sent=False)
+        self.assertIsNone(self.load()[COLLECTION][0]["invoicedAt"])
+
     def test_only_for_those_who_may_edit_orders(self):
         self.assertIn(self.client.post(f"/crm-api/merengo/orders/{self.order.pk}/offer/").status_code, (401, 403))
         editor = get_user_model().objects.create_user("szerk2", password="titok-12345", is_staff=True)
         CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
         self.sign_in("szerk2")
         self.assertEqual(self.offer().status_code, 403)
+        self.assertEqual(self.act("invoice", sent=True).status_code, 403)
         self.assertEqual(mail.outbox, [])
 
 

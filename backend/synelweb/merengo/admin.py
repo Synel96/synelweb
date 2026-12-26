@@ -34,6 +34,7 @@ class OrderAdmin(admin.ModelAdmin):
                     "work_days",
                     "offered_at",
                     "paid_at",
+                    "invoiced_at",
                 )
             },
         ),
