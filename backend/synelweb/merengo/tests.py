@@ -254,6 +254,15 @@ class SubmitTests(OrderTestCase):
             },
         )
 
+    def test_every_occasion_has_a_card(self):
+        for occasion in ("valentin", "anyaknapja", "evfordulo", "szuletesnap", "nevnap", "karacsony", "egyeb"):
+            order = self.start()
+            response = self.submit([{"id": self.add()["id"]}], occasion=occasion, card=occasion)
+            self.assertEqual(response.status_code, 200, response.content)
+            order.refresh_from_db()
+            self.assertEqual((order.occasion, order.card), (occasion, occasion))
+            cache.clear()  # the limit per visitor
+
     def test_required_fields(self):
         order = self.start()
         files = [{"id": self.add()["id"]}]

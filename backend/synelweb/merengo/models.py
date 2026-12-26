@@ -33,8 +33,10 @@ class Order(models.Model):
 
     class Occasion(models.TextChoices):
         VALENTINE = "valentin", "Valentin-nap"
+        MOTHERS_DAY = "anyaknapja", "Anyák napja"
         ANNIVERSARY = "evfordulo", "Évforduló"
         BIRTHDAY = "szuletesnap", "Születésnap"
+        NAME_DAY = "nevnap", "Névnap"
         CHRISTMAS = "karacsony", "Karácsony"
         OTHER = "egyeb", "Más alkalom"
 
@@ -52,9 +54,11 @@ class Order(models.Model):
         """The decorated QR code card (scripts/qr-card.mjs of merengo.eu draws them)."""
 
         VALENTINE = "valentin", "Valentin-nap"
+        MOTHERS_DAY = "anyaknapja", "Anyák napja"
         ANNIVERSARY = "evfordulo", "Évforduló"
         WEDDING = "hazassag", "Házassági évforduló"
         BIRTHDAY = "szuletesnap", "Születésnap"
+        NAME_DAY = "nevnap", "Névnap"
         CHRISTMAS = "karacsony", "Karácsony"
         OTHER = "egyeb", "Bármilyen alkalom"
 
