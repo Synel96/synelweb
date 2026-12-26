@@ -64,6 +64,10 @@ class SubmitSerializer(serializers.ModelSerializer):
     # Not required: a form opened before these were asked for can still be sent.
     billing = BillingSerializer(required=False)
     earlyStart = serializers.BooleanField(source="early_start", required=False)
+    # Card is not chosen here, only by paying with it (see card.py).
+    payment = serializers.ChoiceField(
+        choices=[Order.Payment.TRANSFER], required=False, allow_blank=True
+    )
     prices = serializers.ChoiceField(choices=list(PRICES), required=False)
     files = SentFileSerializer(many=True, allow_empty=False, max_length=200)
 

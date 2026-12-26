@@ -141,8 +141,10 @@ def ready(order):
     return f"{start} {order.work_days} munkanapon belül"
 
 
-def offer(order, note=""):
-    """The subject and the context of the e-mail that accepts an order and asks for its price."""
+def offer(order, note="", card=""):
+    """The subject and the context of the e-mail that accepts an order and asks for its price.
+
+    `card`: the link to pay it by card, if they can."""
     price = order.price
     shown = [(line["name"], forints(line["amount"])) for line in price.get("lines", [])]
     account = settings.MERENGO_BANK_ACCOUNT
@@ -156,6 +158,7 @@ def offer(order, note=""):
     return f"Elfogadtuk a rendelésed, így fizethetsz ({order.number})", {
         "order": order,
         "note": note,
+        "card": card,
         # Only while they still add up to the price
         "lines": shown if price.get("total") == order.final_price else [],
         "total": forints(order.final_price),
@@ -166,8 +169,8 @@ def offer(order, note=""):
     }
 
 
-def send_offer(order, note=""):
-    subject, context = offer(order, note)
+def send_offer(order, note="", card=""):
+    subject, context = offer(order, note, card)
     return _send("offer", subject, order.email, context)
 
 

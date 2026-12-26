@@ -83,6 +83,7 @@ class Order(models.Model):
 
     class Payment(models.TextChoices):
         TRANSFER = "transfer", "Banki átutalás"
+        CARD = "card", "Bankkártya"
 
     FINISHED = (Status.DELIVERED, Status.CANCELLED)
 

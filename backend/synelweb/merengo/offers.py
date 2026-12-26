@@ -3,6 +3,7 @@
 1. offer: the final price and the deadline go to the customer in an e-mail, with
    what they need to pay it. Paying is how they accept it.
 2. paid: once the money is here. Confirms the contract, together with the terms.
+   Paid by card, this happens by itself (see card.py).
 """
 
 import logging
@@ -18,7 +19,9 @@ from rest_framework.views import APIView
 from crm.roles import can
 from crm.views import CrmSessionAuthentication
 
-from . import emails
+from payments import checkout, sources
+
+from . import card, emails
 from .crm import COLLECTION
 from .models import Order
 from .notifications import update_deal
@@ -49,32 +52,63 @@ class OrderActionView(APIView):
         return order
 
 
+def mark_paid(order, how):
+    order.status, order.payment = Order.Status.PAID, how
+    order.paid_at = order.paid_at or timezone.now()
+    order.save()
+
+
+def confirm_payment(order):
+    """The letter about the payment; returns whether it has gone out."""
+    try:
+        sent = emails.send_paid(order)
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not confirm the payment of Merengő order %s", order.pk)
+        sent = False
+    update_deal(
+        order,
+        f"Kifizetve ({order.number}, {order.get_payment_display().lower()}): {forints(order.final_price)}. "
+        + ("A visszaigazolás elment." if sent else "A visszaigazolást NEM sikerült elküldeni."),
+    )
+    return sent
+
+
 class OfferView(OrderActionView):
-    @transaction.atomic
     def post(self, request, pk):
+        response, payment = self.offer(request, pk)
+        if response.status_code == 200:
+            # Only what this letter says can be paid from now on.
+            checkout.cancel(card.payments_of(Order(pk=pk)).exclude(pk=payment and payment.pk))
+        return response
+
+    @transaction.atomic
+    def offer(self, request, pk):
         order = self.order(pk)
         if order.paid_at or order.status in Order.FINISHED:
-            return refused("Ezt a rendelést már kifizették vagy lezárták.")
+            return refused("Ezt a rendelést már kifizették vagy lezárták."), None
         serializer = OfferSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         if not settings.MERENGO_BANK_ACCOUNT:
-            return refused("Hiányzik a számlaszám a szerver beállításaiból (MERENGO_BANK_ACCOUNT).", 503)
+            return refused("Hiányzik a számlaszám a szerver beállításaiból (MERENGO_BANK_ACCOUNT).", 503), None
         data = serializer.validated_data
         order.final_price, order.work_days = data["price"], data["days"]
+        payment = card.ask(order) if card.is_open() and data["price"] >= card.LEAST else None
         try:
-            sent = emails.send_offer(order, data["note"])
+            sent = emails.send_offer(order, data["note"], sources.link(payment) if payment else "")
         except Exception:  # noqa: BLE001
             logger.exception("Could not send the offer for Merengő order %s", order.pk)
             sent = False
         if not sent:
-            return refused("A levelet nem sikerült elküldeni, ezért semmi sem változott. Próbáld újra!", 502)
+            if payment:
+                payment.delete()
+            return refused("A levelet nem sikerült elküldeni, ezért semmi sem változott. Próbáld újra!", 502), None
         order.status, order.offered_at = Order.Status.AWAITING, timezone.now()
         order.save()
         update_deal(
             order,
             f"Elfogadó levél elküldve ({order.number}): {forints(order.final_price)}, {emails.ready(order)}.",
         )
-        return Response({"sent": True})
+        return Response({"sent": True}), payment
 
 
 class PaidView(OrderActionView):
@@ -84,17 +118,8 @@ class PaidView(OrderActionView):
             order = self.order(pk)
             if order.status not in (Order.Status.AWAITING, Order.Status.PAID):
                 return refused("Ez a rendelés nem fizetésre vár.")
-            order.status = Order.Status.PAID
-            order.paid_at = order.paid_at or timezone.now()
-            order.save()
-        try:
-            sent = emails.send_paid(order)
-        except Exception:  # noqa: BLE001
-            logger.exception("Could not confirm the payment of Merengő order %s", order.pk)
-            sent = False
-        update_deal(
-            order,
-            f"Kifizetve ({order.number}): {forints(order.final_price)}. "
-            + ("A visszaigazolás elment." if sent else "A visszaigazolást NEM sikerült elküldeni."),
-        )
-        return Response({"sent": sent})
+            # Pressed again to resend the letter: it stays paid the way it was.
+            how = order.payment if order.status == Order.Status.PAID else Order.Payment.TRANSFER
+            mark_paid(order, how)
+        checkout.cancel(card.payments_of(order))
+        return Response({"sent": confirm_payment(order)})

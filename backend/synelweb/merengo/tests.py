@@ -448,9 +448,11 @@ class CorsTests(OrderTestCase):
             HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type",
         )
 
-    def test_merengo_may_only_order(self):
+    def test_merengo_may_only_order_and_pay(self):
         self.assertEqual(self.preflight(URL).headers.get("Access-Control-Allow-Origin"), ORIGIN)
         self.assertEqual(self.post(URL, HTTP_ORIGIN=ORIGIN).headers["Access-Control-Allow-Origin"], ORIGIN)
+        payment = "/api/payments/00000000-0000-4000-8000-000000000000/checkout/"
+        self.assertEqual(self.preflight(payment).headers.get("Access-Control-Allow-Origin"), ORIGIN)
         for path in ("/crm-api/auth/me/", "/api/quote-requests/"):
             self.assertNotIn("Access-Control-Allow-Origin", self.preflight(path).headers)
 

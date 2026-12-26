@@ -9,7 +9,10 @@ Elfogadtuk a rendelésed ({{ order.number }}). Átnéztük, amit küldtél, és 
 Elkészül: {{ ready }}
 
 ÍGY FIZETHETSZ
-Utald át az összeget {{ pay_by }} napjáig. A közleményhez csak a rendelésszámodat írd.
+{% if card %}Bankkártyával, {{ pay_by }} napjáig:
+{{ card }}
+
+Vagy utald át az összeget eddig a napig.{% else %}Utald át az összeget {{ pay_by }} napjáig.{% endif %} A közleményhez csak a rendelésszámodat írd.
 {% for label, value in transfer %}{{ label }}: {{ value }}
 {% endfor %}
 A fizetéssel elfogadod ezt az ajánlatot, és létrejön a szerződés. Az elfogadás fizetési kötelezettséggel jár. Ha meggondoltad magad, nincs teendőd: fizetés nélkül a rendelés magától megszűnik.
