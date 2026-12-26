@@ -33,6 +33,23 @@ class FigureSerializer(serializers.Serializer):
     about = serializers.CharField(min_length=10, max_length=2_000)
 
 
+class BillingSerializer(serializers.Serializer):
+    name = serializers.CharField(min_length=2, max_length=160)
+    taxNumber = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+    country = serializers.CharField(min_length=2, max_length=60)
+    zip = serializers.CharField(min_length=2, max_length=12)
+    city = serializers.CharField(min_length=2, max_length=80)
+    address = serializers.CharField(min_length=3, max_length=160)
+
+
+class OfferSerializer(serializers.Serializer):
+    """What we write to the customer when accepting the order."""
+
+    price = serializers.IntegerField(min_value=1, max_value=10_000_000)
+    days = serializers.IntegerField(min_value=1, max_value=90)
+    note = serializers.CharField(max_length=2_000, required=False, allow_blank=True, default="")
+
+
 class SubmitSerializer(serializers.ModelSerializer):
     neededBy = serializers.DateField(source="needed_by", required=False, allow_null=True)
     sceneIdea = serializers.CharField(
@@ -44,6 +61,9 @@ class SubmitSerializer(serializers.ModelSerializer):
     )
     places = PlaceSerializer(many=True, allow_empty=False, max_length=MAX_PLACES)
     figures = FigureSerializer(many=True, required=False, max_length=MAX_FIGURES)
+    # Not required: a form opened before these were asked for can still be sent.
+    billing = BillingSerializer(required=False)
+    earlyStart = serializers.BooleanField(source="early_start", required=False)
     prices = serializers.ChoiceField(choices=list(PRICES), required=False)
     files = SentFileSerializer(many=True, allow_empty=False, max_length=200)
 
@@ -64,6 +84,9 @@ class SubmitSerializer(serializers.ModelSerializer):
             "recipient",
             "letter",
             "card",
+            "billing",
+            "payment",
+            "earlyStart",
             "consent",
             "reference",
             "prices",

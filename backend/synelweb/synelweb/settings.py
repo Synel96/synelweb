@@ -296,6 +296,10 @@ MERENGO_FORGET_DAYS = int(os.getenv("MERENGO_FORGET_DAYS", "365"))
 MERENGO_EMAIL_USER = os.getenv("MERENGO_EMAIL_USER", "")
 MERENGO_EMAIL_PASSWORD = os.getenv("MERENGO_EMAIL_PASSWORD", "")
 MERENGO_REPLY_TO = os.getenv("MERENGO_REPLY_TO", "info@synelweb.hu")
+# Where the customers transfer the price; orders cannot be accepted without the account number.
+MERENGO_BANK_HOLDER = os.getenv("MERENGO_BANK_HOLDER", "Németh Szilveszter")
+MERENGO_BANK_ACCOUNT = os.getenv("MERENGO_BANK_ACCOUNT", "")
+MERENGO_BANK_NAME = os.getenv("MERENGO_BANK_NAME", "")
 MERENGO_SITE_URL = os.getenv("MERENGO_SITE_URL", "https://merengo.eu").rstrip("/")
 
 REST_FRAMEWORK = {

@@ -5,9 +5,11 @@ from django.shortcuts import get_object_or_404
 from django.template.defaultfilters import linebreaksbr
 from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 
 from . import storage
 from .cleanup import delete_files
+from .emails import billing_lines
 from .models import Order, OrderFile, Withdrawal
 from .prices import price_text
 
@@ -19,7 +21,22 @@ class OrderAdmin(admin.ModelAdmin):
     search_fields = ("name", "email", "phone", "recipient")
     date_hierarchy = "submitted_at"
     fieldsets = (
-        (None, {"fields": ("number", "status", "occasion", "needed_by", "recipient", "price_shown")}),
+        (None, {"fields": ("number", "status", "occasion", "needed_by", "recipient")}),
+        (
+            "Ár és fizetés",
+            {
+                "fields": (
+                    "price_shown",
+                    "billing_shown",
+                    "payment",
+                    "early_start",
+                    "final_price",
+                    "work_days",
+                    "offered_at",
+                    "paid_at",
+                )
+            },
+        ),
         ("Kapcsolat", {"fields": ("name", "email", "phone")}),
         ("Fő helyszín", {"fields": ("scene", "scene_idea", "scene_title", "scene_music")}),
         ("Az emlék", {"fields": ("places_list", "figures_list", "letter", "card", "files_list")}),
@@ -47,6 +64,10 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.display(description="Ár")
     def price_shown(self, obj):
         return price_text(obj.price) or "-"
+
+    @admin.display(description="Számlázási adatok")
+    def billing_shown(self, obj):
+        return format_html_join(mark_safe("<br>"), "{}", [(line,) for line in billing_lines(obj)]) or "-"
 
     @admin.display(description="További helyszínek")
     def places_list(self, obj):

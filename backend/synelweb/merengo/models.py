@@ -27,6 +27,8 @@ class Order(models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Félbehagyott"
         NEW = "new", "Új"
+        AWAITING = "awaiting", "Fizetésre vár"
+        PAID = "paid", "Fizetve"
         IN_PROGRESS = "in_progress", "Készül"
         DELIVERED = "delivered", "Átadva"
         CANCELLED = "cancelled", "Lemondva"
@@ -79,6 +81,9 @@ class Order(models.Model):
         JINGLE_BELLS = "jingle-bells", "Jingle Bells"
         SILENT_NIGHT = "csendes-ej", "Csendes éj"
 
+    class Payment(models.TextChoices):
+        TRANSFER = "transfer", "Banki átutalás"
+
     FINISHED = (Status.DELIVERED, Status.CANCELLED)
 
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
@@ -110,6 +115,18 @@ class Order(models.Model):
     card = models.CharField("QR-kártya", max_length=12, choices=Card.choices, blank=True)
     # What the customer was shown (see prices.py): {lines: [{name, amount}], total, atLeast}
     price = models.JSONField("Ár", default=dict, blank=True)
+    # {name, taxNumber (of a company, else empty), country, zip, city, address}
+    billing = models.JSONField("Számlázási adatok", default=dict, blank=True)
+    payment = models.CharField("Fizetés", max_length=12, choices=Payment.choices, blank=True)
+    # They asked us to start before the 14 days for withdrawing are over.
+    early_start = models.BooleanField("Azonnal kezdhetjük", default=False)
+
+    # What we offered when accepting the order (see offers.py). Paying it makes the contract.
+    final_price = models.PositiveIntegerField("Végleges ár", null=True, blank=True)
+    work_days = models.PositiveSmallIntegerField("Munkanapok a fizetés után", null=True, blank=True)
+    offered_at = models.DateTimeField("Elfogadó levél elküldve", null=True, blank=True)
+    paid_at = models.DateTimeField("Kifizetve", null=True, blank=True)
+
     consent = models.BooleanField("Adatkezelési hozzájárulás", default=False)
 
     reference = models.BooleanField("Referenciaként megmutatható", default=False)

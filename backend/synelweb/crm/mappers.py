@@ -658,7 +658,15 @@ class MerengoOrderHandler(MappedHandler):
             ],
             "figures": obj.figures,
             "extras": obj.extras(),
+            "number": obj.number,
             "price": obj.price or None,
+            "billing": obj.billing or None,
+            "payment": obj.get_payment_display(),
+            "earlyStart": obj.early_start,
+            "finalPrice": obj.final_price,
+            "workDays": obj.work_days,
+            "offeredAt": iso(obj.offered_at),
+            "paidAt": iso(obj.paid_at),
             "letter": obj.letter,
             "card": obj.get_card_display(),
             "reference": obj.reference,
@@ -684,9 +692,16 @@ class MerengoOrderHandler(MappedHandler):
     def apply(self, obj, record):
         if obj.pk is None:
             raise RecordError("Rendelés csak a merengo.eu oldalon adható le.")
-        obj.status = choice(
+        status = choice(
             record, "status", [c for c in Order.Status.choices if c[0] != Order.Status.DRAFT], label="Állapot"
         )
+        # These two come with a letter to the customer (merengo/offers.py).
+        if status != obj.status and (
+            (status == Order.Status.AWAITING and not obj.offered_at)
+            or (status == Order.Status.PAID and not obj.paid_at)
+        ):
+            raise RecordError("Ezt az állapotot a rendelés oldalán lévő gomb állítja be, levéllel együtt.")
+        obj.status = status
         obj.save(update_fields=["status", "finished_at"])
 
     def delete(self, record_id):

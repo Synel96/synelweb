@@ -13,7 +13,7 @@ VÁRHATÓ ÁR
 {% for name, amount in lines %}{{ name }}: {{ amount }}
 {% endfor %}Összesen: {{ total }}
 {% endif %}
-Most még nem kell fizetned. Ez a levél azt igazolja, hogy a rendelésed megérkezett. A szerződés akkor jön létre, amikor elfogadod a végleges árat és a határidőt.
+Most még nem kell fizetned. Ez a levél azt igazolja, hogy a rendelésed megérkezett. A szerződés akkor jön létre, amikor a végleges ár és a határidő ismeretében fizetsz.
 
 Kimaradt valami, vagy változtatnál? Írj a lenti címre a rendelésszámoddal.
 

@@ -12,6 +12,7 @@ from collections import Counter
 from django.conf import settings
 from django.core.mail import EmailMessage
 from django.db import transaction
+from django.utils import timezone
 
 from crm import push
 from crm.handlers import iso
@@ -61,6 +62,7 @@ def summary(order):
             f"{count['model']} kép emberekről, állatokról, {count['audio']} saját zene",
             f"Jogdíjmentes zenék: {bool(order.scene_music) + sum(bool(p.get('music')) for p in order.places)}",
             f"Ár: {price_text(order.price) or '-'}",
+            f"Fizetés: {order.get_payment_display() or '-'}",
             f"QR-kártya: {order.get_card_display() or '-'}",
             f"Referenciaként megmutatható: {'igen' if order.reference else 'nem'}",
             "",
@@ -130,6 +132,34 @@ def add_to_crm(order):
         collection=LINK_COLLECTION, record_id=deal_id, object_id=order.pk, extra={"contactId": contact_id}
     )
     return deal_id
+
+
+def _update_deal(order, text):
+    """The agreed price and what was written to the customer, on the deal of the order."""
+    link = CrmLink.objects.filter(collection=LINK_COLLECTION, object_id=order.pk).first()
+    deal = link and CrmRecord.objects.filter(collection="deals", record_id=link.record_id).first()
+    if not deal:
+        return
+    at = iso(timezone.now())
+    deal.data = {**deal.data, "value": order.final_price, "updatedAt": at}
+    deal.save()
+    _record(
+        "activities",
+        _new_id(),
+        {
+            "createdAt": at,
+            "updatedAt": at,
+            "custom": {},
+            "kind": "email",
+            "body": text,
+            "at": at,
+            "related": {"type": "deal", "id": deal.record_id},
+        },
+    )
+
+
+def update_deal(order, text):
+    _quietly("CRM update", order, transaction.atomic(_update_deal), order, text)
 
 
 def _send_push(order):

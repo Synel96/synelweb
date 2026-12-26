@@ -60,6 +60,19 @@ levelet. A válasz a `MERENGO_REPLY_TO` címre megy. A fejléc képe a merengo.e
 rendelet 22. §). A nyilatkozat mindenképp megmarad (admin: Elállások); a válaszban a `receipt` mondja
 meg, elment-e az igazolás. Ha nem, kézzel kell elküldeni, erre az értesítés is figyelmeztet.
 
+## Elfogadás és fizetés
+
+`offers.py`, a CRM rendelésoldalának gombjai hívják:
+
+- `POST /crm-api/merengo/orders/<id>/offer/` (`price`, `days`, `note`): a végleges ár, a határidő és az
+  utalás adatai levélben. Az állapot „Fizetésre vár” lesz; ha a levél nem megy el, semmi sem változik.
+- `POST /crm-api/merengo/orders/<id>/paid/`: megjött a pénz. „Fizetve”, és visszaigazolás megy a
+  szerződésről, mellette az ÁSZF (`<MERENGO_SITE_URL>/aszf.pdf`).
+
+A számlaszám nélkül (`MERENGO_BANK_ACCOUNT`) nem lehet elfogadni. Továbbiak: `MERENGO_BANK_HOLDER`,
+`MERENGO_BANK_NAME`. A számlázási adatok (`billing`), a fizetés módja (`payment`) és az azonnali kezdés
+kérése (`earlyStart`) az űrlappal érkeznek, de nem kötelezők. A számlát kézzel kell kiállítani.
+
 ## A CRM-ben
 
 A CRM „Merengő” oldala az `addon:merengo:orders` gyűjteményből olvas (`crm/mappers.py`), és csak az

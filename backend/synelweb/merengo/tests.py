@@ -40,6 +40,16 @@ FORM = {
 }
 
 
+BILLING = {
+    "name": "Teszt Elek",
+    "taxNumber": "",
+    "country": "Magyarország",
+    "zip": "9400",
+    "city": "Sopron",
+    "address": "Fő tér 1.",
+}
+
+
 @override_settings(CLOUDINARY_STORAGE=ACCOUNT)
 class OrderTestCase(APITestCase):
     def setUp(self):
@@ -275,6 +285,15 @@ class SubmitTests(OrderTestCase):
             order.refresh_from_db()
             self.assertEqual((order.scene, order.scene_music), (scene, music))
 
+    def test_billing(self):
+        order = self.start()
+        response = self.submit(
+            [{"id": self.add()["id"]}], billing=BILLING, payment="transfer", earlyStart=True
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        order.refresh_from_db()
+        self.assertEqual((order.billing, order.payment, order.early_start), (BILLING, "transfer", True))
+
     def test_required_fields(self):
         order = self.start()
         files = [{"id": self.add()["id"]}]
@@ -296,6 +315,8 @@ class SubmitTests(OrderTestCase):
             {"places": [{"title": "Első randi", "story": "rövid"}]},
             {"places": FORM["places"] * 6},
             {"neededBy": "2020-01-01"},
+            {"billing": {**BILLING, "zip": ""}},
+            {"payment": "card"},
             {"files": []},
         ):
             with self.subTest(change=change):

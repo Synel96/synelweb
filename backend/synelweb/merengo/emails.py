@@ -3,8 +3,10 @@
 Each is a pair of templates in templates/merengo/mail/: HTML and plain text.
 """
 
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
+import requests
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.template.loader import render_to_string
@@ -14,6 +16,8 @@ from .models import Order
 from .prices import forints, price_text
 
 BUDAPEST = ZoneInfo("Europe/Budapest")
+# How long an offer stands; the terms on merengo.eu say the same.
+PAY_DAYS = 8
 MONTHS = "január február március április május június július augusztus szeptember október november december".split()
 
 # Pictures on merengo.eu; a scene of their own has none yet.
@@ -30,8 +34,8 @@ SCENE_IMAGES = {
 
 STEPS = [
     ("Átnézzük.", "Megnézzük a képeidet és a történeteidet. Ha valami hiányzik, írunk."),
-    ("Megírjuk az árat és a határidőt.", "E-mailben küldjük el, és te döntöd el, elfogadod-e."),
-    ("Megépítjük az emléket.", "Csak azután kezdünk neki, hogy elfogadtad."),
+    ("Megírjuk az árat és a határidőt.", "E-mailben küldjük el, a fizetéshez szükséges adatokkal együtt."),
+    ("Megépítjük az emléket.", "Csak azután kezdünk neki, hogy kifizetted. A fizetéssel fogadod el az ajánlatot."),
     ("Megkapod a QR-kártyát.", "Elküldheted, vagy kinyomtatva át is adhatod."),
 ]
 
@@ -49,7 +53,7 @@ def is_configured():
     return bool(settings.EMAIL_HOST and settings.MERENGO_EMAIL_USER and settings.MERENGO_EMAIL_PASSWORD)
 
 
-def _send(template, subject, to, context):
+def _send(template, subject, to, context, attachments=()):
     if not is_configured():
         return False
     context = {
@@ -69,6 +73,8 @@ def _send(template, subject, to, context):
             username=settings.MERENGO_EMAIL_USER, password=settings.MERENGO_EMAIL_PASSWORD
         ),
     )
+    for attachment in attachments:
+        message.attach(*attachment)
     message.attach_alternative(render_to_string(f"merengo/mail/{template}.html", context), "text/html")
     return message.send(fail_silently=False) == 1
 
@@ -109,6 +115,73 @@ def confirmation(order):
 def send_confirmation(order):
     subject, context = confirmation(order)
     return _send("order", subject, order.email, context)
+
+
+def _terms():
+    """The general terms as a file: the contract has to be confirmed together with them."""
+    response = requests.get(f"{settings.MERENGO_SITE_URL}/aszf.pdf", timeout=10)
+    response.raise_for_status()
+    return "merengo-aszf.pdf", response.content, "application/pdf"
+
+
+def billing_lines(order):
+    billing = order.billing
+    if not billing:
+        return []
+    lines = [billing["name"], f"{billing['zip']} {billing['city']}, {billing['address']}"]
+    if billing["country"] != "Magyarország":
+        lines.append(billing["country"])
+    if billing["taxNumber"]:
+        lines.append(f"Adószám: {billing['taxNumber']}")
+    return lines
+
+
+def ready(order):
+    start = "a fizetés beérkezése után" if order.early_start else "a fizetéstől számított 14 nap letelte után"
+    return f"{start} {order.work_days} munkanapon belül"
+
+
+def offer(order, note=""):
+    """The subject and the context of the e-mail that accepts an order and asks for its price."""
+    price = order.price
+    shown = [(line["name"], forints(line["amount"])) for line in price.get("lines", [])]
+    account = settings.MERENGO_BANK_ACCOUNT
+    transfer = [
+        ("Kedvezményezett", settings.MERENGO_BANK_HOLDER),
+        ("Számlaszám", account),
+        ("Bank", settings.MERENGO_BANK_NAME),
+        ("Összeg", forints(order.final_price)),
+        ("Közlemény", order.number),
+    ]
+    return f"Elfogadtuk a rendelésed, így fizethetsz ({order.number})", {
+        "order": order,
+        "note": note,
+        # Only while they still add up to the price
+        "lines": shown if price.get("total") == order.final_price else [],
+        "total": forints(order.final_price),
+        "ready": ready(order),
+        "transfer": [row for row in transfer if row[1]],
+        "pay_by": day((timezone.now() + timedelta(days=PAY_DAYS)).astimezone(BUDAPEST)),
+        "billing": billing_lines(order),
+    }
+
+
+def send_offer(order, note=""):
+    subject, context = offer(order, note)
+    return _send("offer", subject, order.email, context)
+
+
+def send_paid(order):
+    """The confirmation of the contract, with the terms and their request to start early."""
+    context = {
+        "order": order,
+        "total": forints(order.final_price),
+        "paid_on": day(order.paid_at.astimezone(BUDAPEST)),
+        "ready": ready(order),
+        "details": _details(order),
+    }
+    subject = f"Megérkezett a fizetésed ({order.number})"
+    return _send("paid", subject, order.email, context, [_terms()])
 
 
 def send_receipt(withdrawal):

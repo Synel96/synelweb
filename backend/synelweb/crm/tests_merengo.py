@@ -2,12 +2,13 @@ from unittest import mock
 
 import requests
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import override_settings
 from django.utils import timezone
 
 from merengo.models import Order, OrderFile
 
-from .models import AuditEntry, CrmLink, CrmProfile
+from .models import AuditEntry, CrmLink, CrmProfile, CrmRecord
 from .tests import CrmApiTestCase
 
 COLLECTION = "addon:merengo:orders"
@@ -20,7 +21,7 @@ def cloud(status=200, headers=None):
 
 
 @override_settings(CLOUDINARY_STORAGE={"CLOUD_NAME": "c", "API_KEY": "k", "API_SECRET": "titok"})
-class MerengoTests(CrmApiTestCase):
+class MerengoTestCase(CrmApiTestCase):
     def setUp(self):
         super().setUp()
         self.order, _ = Order.start()
@@ -36,6 +37,9 @@ class MerengoTests(CrmApiTestCase):
         CrmLink.objects.create(collection="merengo-orders", record_id="deal1", object_id=self.order.pk)
         self.draft, _ = Order.start()
 
+
+@override_settings(CLOUDINARY_STORAGE={"CLOUD_NAME": "c", "API_KEY": "k", "API_SECRET": "titok"})
+class MerengoTests(MerengoTestCase):
     def path(self, file, what):
         return f"/crm-api/merengo/files/{file.pk}/{what}/"
 
@@ -107,3 +111,111 @@ class MerengoTests(CrmApiTestCase):
         for outcome in ({"return_value": cloud(404)}, {"side_effect": requests.ConnectionError}):
             with mock.patch("merengo.storage.requests.get", **outcome), self.assertLogs("merengo.crm", "ERROR"):
                 self.assertEqual(self.client.get(self.path(self.photo, "preview")).status_code, 502)
+
+
+MAIL = {
+    "EMAIL_HOST": "smtp.example",
+    "MERENGO_EMAIL_USER": "noreply@pelda.hu",
+    "MERENGO_EMAIL_PASSWORD": "x",
+    "MERENGO_BANK_ACCOUNT": "11111111-22222222-33333333",
+}
+
+
+@override_settings(**MAIL)
+class OfferTests(MerengoTestCase):
+    def setUp(self):
+        super().setUp()
+        self.order.email = "teszt@pelda.hu"
+        self.order.billing = {
+            "name": "Teszt <Kft.>",
+            "taxNumber": "12345678-1-08",
+            "country": "Magyarország",
+            "zip": "9400",
+            "city": "Sopron",
+            "address": "Fő tér 1.",
+        }
+        self.order.early_start = True
+        self.order.save()
+        CrmRecord.objects.create(collection="deals", record_id="deal1", data={"id": "deal1", "value": 1})
+        terms = mock.patch("merengo.emails.requests.get", return_value=mock.Mock(content=b"%PDF"))
+        self.terms = terms.start()
+        self.addCleanup(terms.stop)
+
+    def act(self, what, **body):
+        return self.client.post(
+            f"/crm-api/merengo/orders/{self.order.pk}/{what}/",
+            body,
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+
+    def offer(self, **changes):
+        return self.act("offer", **{"price": 21_500, "days": 5, "note": "Szép képek!", **changes})
+
+    def test_offer_then_payment(self):
+        self.sign_in()
+        response = self.offer()
+        self.assertEqual(response.status_code, 200, response.content)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.status, self.order.final_price), ("awaiting", 21_500))
+        [letter] = mail.outbox
+        self.assertEqual(letter.to, ["teszt@pelda.hu"])
+        for text in (letter.body, letter.alternatives[0][0]):
+            for part in (
+                "21\u00a0500 Ft",
+                "a fizetés beérkezése után 5 munkanapon belül",
+                MAIL["MERENGO_BANK_ACCOUNT"],
+                self.order.number,
+                "Szép képek!",
+                "12345678-1-08",
+                "fizetési kötelezettséggel jár",
+                "14 napos elállási határidő lejárta előtt",
+            ):
+                self.assertIn(part, text)
+        self.assertIn("Teszt &lt;Kft.&gt;", letter.alternatives[0][0])
+        self.assertEqual(CrmRecord.objects.get(record_id="deal1").data["value"], 21_500)
+
+        self.assertEqual(self.act("paid").json(), {"sent": True})
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "paid")
+        self.assertIsNotNone(self.order.paid_at)
+        self.assertEqual(mail.outbox[1].attachments[0][0], "merengo-aszf.pdf")
+        self.assertEqual(CrmRecord.objects.filter(collection="activities").count(), 2)
+        self.assertEqual(self.offer().status_code, 409)  # already paid
+
+    def test_payment_is_noted_even_if_the_letter_fails(self):
+        self.sign_in()
+        self.offer()
+        self.terms.side_effect = requests.ConnectionError
+        with self.assertLogs("merengo.offers", "ERROR"):
+            self.assertEqual(self.act("paid").json(), {"sent": False})
+        self.terms.side_effect = None
+        self.assertEqual(self.act("paid").json(), {"sent": True})
+
+    def test_nothing_changes_without_the_letter(self):
+        self.sign_in()
+        self.assertEqual(self.offer(price=0).status_code, 400)
+        self.assertEqual(self.act("paid").status_code, 409)
+        with override_settings(MERENGO_BANK_ACCOUNT=""):
+            self.assertIn("számlaszám", self.offer().json()["detail"])
+        with (
+            mock.patch("merengo.emails._send", side_effect=OSError),
+            self.assertLogs("merengo.offers", "ERROR"),
+        ):
+            self.assertEqual(self.offer().status_code, 502)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.status, self.order.final_price), ("new", None))
+
+    def test_the_states_that_come_with_a_letter_cannot_be_set_by_hand(self):
+        self.sign_in()
+        [record] = self.load()[COLLECTION]
+        for status in ("awaiting", "paid"):
+            self.assertFalse(self.upsert(COLLECTION, {**record, "status": status})[0]["ok"])
+
+    def test_only_for_those_who_may_edit_orders(self):
+        self.assertIn(self.client.post(f"/crm-api/merengo/orders/{self.order.pk}/offer/").status_code, (401, 403))
+        editor = get_user_model().objects.create_user("szerk2", password="titok-12345", is_staff=True)
+        CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
+        self.sign_in("szerk2")
+        self.assertEqual(self.offer().status_code, 403)
+        self.assertEqual(mail.outbox, [])

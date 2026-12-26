@@ -1,0 +1,20 @@
+{% extends "merengo/mail/base.html" %}
+{% block preview %}Köszönjük! Az emléked elkészül {{ ready }}.{% endblock %}
+{% block content %}
+                <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">Megérkezett a fizetésed</h1>
+                <p style="margin:0 0 16px;">Szia, {{ order.name }}!</p>
+                <p style="margin:0 0 16px;">Köszönjük! <strong style="white-space:nowrap;">{{ total }}</strong> érkezett meg hozzánk ({{ paid_on }}). Ezzel létrejött a szerződésünk, ez a levél a visszaigazolása.</p>
+                <p style="margin:0;"><strong>Elkészül:</strong> {{ ready }}</p>
+                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">Amit készítünk</h2>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{% for label, value in details %}
+                  <tr>
+                    <td width="38%" valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">{{ label }}</td>
+                    <td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ value }}</td>
+                  </tr>{% endfor %}
+                </table>
+                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">Elállás</h2>
+                <p style="margin:0 0 16px;">{% if order.early_start %}Kérted, hogy a 14 napos elállási határidő lejárta előtt kezdjük el a munkát. Tudomásul vetted, hogy ha ezután felmondod a szerződést, az addig elvégzett munkával arányos díjat meg kell fizetned, és hogy az emlék átadása után az elállási jogodat elveszíted.{% else %}Nem kérted, hogy a 14 napos elállási határidő lejárta előtt kezdjük el, ezért a munka a 14 nap letelte után indul. Ha mégis hamarabb szeretnéd, írj nekünk.{% endif %}</p>
+                <p style="margin:0 0 16px;">Az Általános Szerződési Feltételeket mellékeltük, abban minden részlet benne van. A számlát külön küldjük.</p>
+                <p style="margin:0 0 16px;">Kérdésed van, vagy kimaradt valami? Írj ide a rendelésszámoddal ({{ order.number }}): <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
+                <p style="margin:20px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:20px;">Merengő</p>
+{% endblock %}
