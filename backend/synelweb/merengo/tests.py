@@ -13,7 +13,7 @@ from rest_framework.test import APITestCase
 from crm.models import CrmLink, CrmRecord
 
 from . import cleanup, storage
-from .emails import moment
+from .emails import SCENE_IMAGES, moment
 from .models import Order, OrderFile, Withdrawal
 from .notifications import announce, announce_withdrawal, summary
 from .prices import price_of
@@ -262,6 +262,10 @@ class SubmitTests(OrderTestCase):
             order.refresh_from_db()
             self.assertEqual((order.occasion, order.card), (occasion, occasion))
             cache.clear()  # the limit per visitor
+
+    def test_every_ready_scene_has_a_picture_for_the_receipt(self):
+        ready = [scene for scene in Order.Scene if scene != Order.Scene.CUSTOM]
+        self.assertCountEqual(SCENE_IMAGES, ready)
 
     def test_required_fields(self):
         order = self.start()

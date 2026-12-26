@@ -47,6 +47,7 @@ class Order(models.Model):
         CHERRY_TREE = "valentin", "Cseresznyefa"
         PAVILION = "evfordulo", "Lugas a tónál"
         CAKE = "szuletesnap", "Születésnapi torta"
+        BUBBLE_MEADOW = "anyaknapja", "Buborékos rét"
         CHRISTMAS_TREE = "karacsony", "Karácsonyfa"
         CUSTOM = "egyedi", "Egyedi helyszín (felárral)"
 
