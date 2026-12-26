@@ -12,6 +12,12 @@ class OrderVisitorThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": ident}
 
 
+class WithdrawalThrottle(OrderVisitorThrottle):
+    """Per visitor only: one person must never keep another from withdrawing."""
+
+    scope = "merengo_withdrawals"
+
+
 class OrderGlobalThrottle(SimpleRateThrottle):
     """All visitors together: a daily ceiling on new uploads."""
 

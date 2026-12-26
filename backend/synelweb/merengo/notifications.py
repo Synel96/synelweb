@@ -18,7 +18,8 @@ from crm.handlers import iso
 from crm.models import CrmLink, CrmRecord
 from crm.quotes import _new_id, _record, _split_name
 
-from .models import FIGURES_INCLUDED, PLACES_INCLUDED
+from . import emails
+from .models import FIGURES_INCLUDED, PLACES_INCLUDED, Order
 from .prices import price_text
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ def summary(order):
     count = Counter(order.files.values_list("kind", flat=True))
     return "\n".join(
         [
+            f"Rendelésszám: {order.number}",
             f"Alkalom: {order.get_occasion_display()}",
             f"Fő helyszín: {order.get_scene_display()}",
             f"Mikorra kell: {order.needed_by.isoformat() if order.needed_by else '-'}",
@@ -152,11 +154,11 @@ def _send_email(order):
     ).send(fail_silently=False)
 
 
-def _quietly(what, order, call, *args):
+def _quietly(what, about, call, *args):
     try:
         return call(*args)
-    except Exception:  # noqa: BLE001 - the order is saved either way
-        logger.exception("%s failed for Merengő order %s", what, order.pk)
+    except Exception:  # noqa: BLE001 - it is saved either way
+        logger.exception("%s failed for Merengő %s %s", what, about._meta.model_name, about.pk)
         return None
 
 
@@ -167,8 +169,88 @@ def announce(order, *, run_async=True):
         if deal_id:
             _quietly("Push notification", order, _send_push, order)
         _quietly("E-mail notification", order, _send_email, order)
+        _quietly("Confirmation", order, emails.send_confirmation, order)
 
     if run_async:
         threading.Thread(target=run, daemon=True).start()
     else:
         run()
+
+
+# ---------- Withdrawals ----------
+
+
+def _withdrawal_text(withdrawal):
+    return "\n".join(
+        [
+            f"Név: {withdrawal.name}",
+            f"E-mail: {withdrawal.email}",
+            f"Melyik rendelés: {withdrawal.contract}",
+            f"Beküldve: {emails.moment(withdrawal.created_at)}",
+            f"Igazolás elküldve: {'igen' if withdrawal.receipt_sent_at else 'NEM, küldd el kézzel'}",
+            f"Megjegyzés: {withdrawal.note or '-'}",
+        ]
+    )
+
+
+def _withdrawal_to_crm(withdrawal):
+    """An activity on the deal of the latest order sent in from the same address."""
+    order = (
+        Order.objects.filter(email__iexact=withdrawal.email)
+        .exclude(submitted_at=None)
+        .order_by("-submitted_at")
+        .first()
+    )
+    link = order and CrmLink.objects.filter(collection=LINK_COLLECTION, object_id=order.pk).first()
+    if not link:
+        return
+    at = iso(withdrawal.created_at)
+    _record(
+        "activities",
+        _new_id(),
+        {
+            "createdAt": at,
+            "updatedAt": at,
+            "custom": {},
+            "kind": "email",
+            "body": "ELÁLLÁS a merengo.eu oldalról\n\n" + _withdrawal_text(withdrawal),
+            "at": at,
+            "related": {"type": "deal", "id": link.record_id},
+        },
+    )
+
+
+def _withdrawal_push(withdrawal):
+    payload = {
+        "title": "Elállás a Merengőn",
+        "body": f"{withdrawal.name} · {withdrawal.contract}",
+        "url": "/merengo",
+        "tag": f"merengo-withdrawal-{withdrawal.pk}",
+    }
+    push.send(payload, push.quote_subscriptions())
+
+
+def _withdrawal_email(withdrawal):
+    if settings.QUOTE_NOTIFY_EMAIL and settings.EMAIL_HOST:
+        EmailMessage(
+            subject=f"Merengő, elállás a szerződéstől: {withdrawal.name}",
+            body=_withdrawal_text(withdrawal),
+            to=[settings.QUOTE_NOTIFY_EMAIL],
+            reply_to=[withdrawal.email],
+        ).send(fail_silently=False)
+
+
+def announce_withdrawal(withdrawal, *, run_async=True):
+    """Returns whether the receipt has gone out: the page tells the customer."""
+    receipt = bool(_quietly("Receipt", withdrawal, emails.send_receipt, withdrawal))
+
+    def run():
+        _quietly("CRM activity", withdrawal, _withdrawal_to_crm, withdrawal)
+        _quietly("Push notification", withdrawal, _withdrawal_push, withdrawal)
+        _quietly("E-mail notification", withdrawal, _withdrawal_email, withdrawal)
+
+    if run_async:
+        threading.Thread(target=run, daemon=True).start()
+    else:
+        run()
+    return receipt

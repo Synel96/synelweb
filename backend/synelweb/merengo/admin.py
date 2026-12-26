@@ -8,18 +8,18 @@ from django.utils.html import format_html, format_html_join
 
 from . import storage
 from .cleanup import delete_files
-from .models import Order, OrderFile
+from .models import Order, OrderFile, Withdrawal
 from .prices import price_text
 
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
-    list_display = ("name", "occasion", "scene", "needed_by", "status", "submitted_at", "file_count")
+    list_display = ("number", "name", "occasion", "scene", "needed_by", "status", "submitted_at", "file_count")
     list_filter = ("status", "occasion", "scene", "reference")
     search_fields = ("name", "email", "phone", "recipient")
     date_hierarchy = "submitted_at"
     fieldsets = (
-        (None, {"fields": ("status", "occasion", "needed_by", "recipient", "price_shown")}),
+        (None, {"fields": ("number", "status", "occasion", "needed_by", "recipient", "price_shown")}),
         ("Kapcsolat", {"fields": ("name", "email", "phone")}),
         ("Fő helyszín", {"fields": ("scene", "scene_idea", "scene_title", "scene_music")}),
         ("Az emlék", {"fields": ("places_list", "figures_list", "letter", "card", "files_list")}),
@@ -35,6 +35,10 @@ class OrderAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    @admin.display(description="Szám", ordering="pk")
+    def number(self, obj):
+        return obj.number
 
     @admin.display(description="Fájlok")
     def file_count(self, obj):
@@ -122,3 +126,13 @@ class OrderAdmin(admin.ModelAdmin):
     def delete_queryset(self, request, queryset):
         for order in queryset:
             self.delete_model(request, order)
+
+
+@admin.register(Withdrawal)
+class WithdrawalAdmin(admin.ModelAdmin):
+    list_display = ("name", "contract", "email", "created_at", "receipt_sent_at")
+    search_fields = ("name", "email", "contract")
+    readonly_fields = ("name", "email", "contract", "note", "created_at", "receipt_sent_at")
+
+    def has_add_permission(self, request):
+        return False

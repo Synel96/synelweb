@@ -291,6 +291,12 @@ MERENGO_MAX_AUDIO_MB = int(os.getenv("MERENGO_MAX_AUDIO_MB", "20"))
 MERENGO_DRAFT_DAYS = int(os.getenv("MERENGO_DRAFT_DAYS", "2"))
 MERENGO_KEEP_DAYS = int(os.getenv("MERENGO_KEEP_DAYS", "30"))
 MERENGO_FORGET_DAYS = int(os.getenv("MERENGO_FORGET_DAYS", "365"))
+# E-mails to the customers go out from a mailbox of their own, on the same
+# server as the rest (EMAIL_HOST). Without its address and password none are sent.
+MERENGO_EMAIL_USER = os.getenv("MERENGO_EMAIL_USER", "")
+MERENGO_EMAIL_PASSWORD = os.getenv("MERENGO_EMAIL_PASSWORD", "")
+MERENGO_REPLY_TO = os.getenv("MERENGO_REPLY_TO", "info@synelweb.hu")
+MERENGO_SITE_URL = os.getenv("MERENGO_SITE_URL", "https://merengo.eu").rstrip("/")
 
 REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
@@ -299,6 +305,8 @@ REST_FRAMEWORK = {
         # Starting a Merengő order: per visitor, and for everyone together.
         "merengo_orders": os.getenv("MERENGO_ORDER_RATE", "5/hour"),
         "merengo_orders_global": os.getenv("MERENGO_ORDER_GLOBAL_RATE", "30/day"),
+        # Withdrawing from a contract: it sends an e-mail to a typed-in address.
+        "merengo_withdrawals": os.getenv("MERENGO_WITHDRAWAL_RATE", "5/hour"),
         # Each website check calls Google PageSpeed Insights (slow, quota)
         # and fetches the checked site: per visitor a minute, an hour and a
         # day, and a ceiling for everyone together (sitecheck/throttles.py).

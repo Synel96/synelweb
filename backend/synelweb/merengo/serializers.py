@@ -1,7 +1,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import FIGURES_INCLUDED, TITLE_LENGTH, Order, OrderFile
+from .models import FIGURES_INCLUDED, TITLE_LENGTH, Order, OrderFile, Withdrawal
 from .prices import PRICES
 
 MAX_PLACES = 5
@@ -94,3 +94,10 @@ class SubmitSerializer(serializers.ModelSerializer):
         if value and value < timezone.now().date():
             raise serializers.ValidationError("The date is in the past.")
         return value
+
+
+class WithdrawalSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Withdrawal
+        fields = ["name", "email", "contract", "note"]
+        extra_kwargs = {"name": {"min_length": 2}, "note": {"max_length": 2_000}}

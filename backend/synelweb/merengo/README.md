@@ -47,6 +47,19 @@ Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,
 
 Értesítés oda megy, ahová az ajánlatkéréseké (`QUOTE_NOTIFY_EMAIL`, CRM push).
 
+## E-mailek a vevőknek
+
+`emails.py`, a sablonok a `templates/merengo/mail/` mappában: visszaigazolás a beérkezett rendelésről, és
+igazolás az elállásról. A szerver ugyanaz, mint a többi levélnél (`EMAIL_HOST`), a postafiók külön:
+`MERENGO_EMAIL_USER`, `MERENGO_EMAIL_PASSWORD`. Amíg ezek nincsenek beállítva, a vevők nem kapnak
+levelet. A válasz a `MERENGO_REPLY_TO` címre megy. A fejléc képe a merengo.eu oldalról jön.
+
+## Elállás
+
+`POST withdrawals/` (`name`, `email`, `contract`, `note`) – a merengo.eu/elallas űrlapja (45/2014. Korm.
+rendelet 22. §). A nyilatkozat mindenképp megmarad (admin: Elállások); a válaszban a `receipt` mondja
+meg, elment-e az igazolás. Ha nem, kézzel kell elküldeni, erre az értesítés is figyelmeztet.
+
 ## A CRM-ben
 
 A CRM „Merengő” oldala az `addon:merengo:orders` gyűjteményből olvas (`crm/mappers.py`), és csak az

@@ -10,11 +10,12 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from crm.models import CrmRecord
+from crm.models import CrmLink, CrmRecord
 
 from . import cleanup, storage
-from .models import Order, OrderFile
-from .notifications import announce, summary
+from .emails import moment
+from .models import Order, OrderFile, Withdrawal
+from .notifications import announce, announce_withdrawal, summary
 from .prices import price_of
 
 URL = "/api/merengo/orders/"
@@ -593,3 +594,94 @@ class NotificationTests(TestCase):
         ):
             announce(self.order, run_async=False)
         self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(MERENGO_EMAIL_USER="noreply@pelda.hu", MERENGO_EMAIL_PASSWORD="x")
+    def test_the_customer_gets_a_confirmation(self):
+        self.order.scene_title = "Te & <én>"
+        with mock.patch("crm.push.send"):
+            announce(self.order, run_async=False)
+        letter = mail.outbox[1]
+        self.assertEqual((letter.to, letter.from_email), (["teszt@pelda.hu"], "Merengő <noreply@pelda.hu>"))
+        self.assertEqual(letter.reply_to, ["info@synelweb.hu"])
+        self.assertIn(self.order.number, letter.subject)
+        html = letter.alternatives[0][0]
+        for text in (letter.body, html):
+            self.assertIn("Most még nem kell fizetned.", text)
+            self.assertIn("Házassági évforduló", text)
+            self.assertIn("17\u00a0500 Ft-tól", text)
+            self.assertNotIn(FORM["letter"], text)
+            self.assertNotIn(FORM["places"][0]["story"], text)
+        self.assertIn("Te & <én>", letter.body)
+        self.assertIn("Te &amp; &lt;én&gt;", html)
+
+
+WITHDRAWAL = {"name": "Teszt Elek", "email": "teszt@pelda.hu", "contract": "M-1012", "note": "<b>Bocsi</b>"}
+MAILBOX = {"EMAIL_HOST": "smtp.example", "MERENGO_EMAIL_USER": "noreply@pelda.hu", "MERENGO_EMAIL_PASSWORD": "x"}
+
+
+class WithdrawalTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        # The threads would outlive the test's transaction.
+        patcher = mock.patch(
+            "merengo.views.announce_withdrawal", side_effect=lambda w: announce_withdrawal(w, run_async=False)
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch("crm.push.send")
+        self.push = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def post(self, **changes):
+        return self.client.post(
+            "/api/merengo/withdrawals/", {**WITHDRAWAL, **changes}, format="json", secure=True, HTTP_ORIGIN=ORIGIN
+        )
+
+    @override_settings(**MAILBOX, QUOTE_NOTIFY_EMAIL="en@pelda.hu")
+    def test_saved_with_a_receipt(self):
+        order, _ = Order.start()
+        Order.objects.filter(pk=order.pk).update(email="TESZT@pelda.hu", submitted_at=timezone.now())
+        CrmLink.objects.create(collection="merengo-orders", record_id="deal1", object_id=order.pk)
+        response = self.post()
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response["Access-Control-Allow-Origin"], ORIGIN)
+        self.assertTrue(response.json()["receipt"])
+        saved = Withdrawal.objects.get()
+        self.assertIsNotNone(saved.receipt_sent_at)
+        receipt, notice = mail.outbox
+        self.assertEqual((receipt.to, notice.to), (["teszt@pelda.hu"], ["en@pelda.hu"]))
+        for text in (receipt.body, receipt.alternatives[0][0]):
+            self.assertIn("elállok az alábbi rendelésre kötött szerződéstől", text)
+            self.assertIn("M-1012", text)
+            self.assertIn(moment(saved.created_at), text)
+        self.assertNotIn("<b>Bocsi", receipt.alternatives[0][0])
+        self.assertEqual(CrmRecord.objects.get(collection="activities").data["related"]["id"], "deal1")
+        self.push.assert_called_once()
+
+    def test_saved_even_if_the_receipt_cannot_be_sent(self):
+        self.assertFalse(self.post().json()["receipt"])
+        with (
+            override_settings(**MAILBOX),
+            mock.patch("merengo.emails.EmailMultiAlternatives.send", side_effect=OSError),
+            self.assertLogs("merengo.notifications", "ERROR"),
+        ):
+            self.assertFalse(self.post().json()["receipt"])
+        self.assertEqual(Withdrawal.objects.filter(receipt_sent_at=None).count(), 2)
+
+    def test_refused_when_incomplete_and_ignored_from_bots(self):
+        for field in ("name", "email", "contract"):
+            self.assertEqual(self.post(**{field: ""}).status_code, 400)
+        self.assertEqual(self.post(company="Bot Kft.").status_code, 201)
+        self.assertFalse(Withdrawal.objects.exists())
+
+    def test_kept_for_five_years(self):
+        self.post()
+        cleanup.clean()
+        self.assertTrue(Withdrawal.objects.exists())
+        Withdrawal.objects.update(created_at=timezone.now() - timedelta(days=5 * 365 + 1))
+        self.assertEqual(cleanup.clean(), 1)
+        self.assertFalse(Withdrawal.objects.exists())
+
+    def test_limited_per_visitor(self):
+        codes = [self.post().status_code for _ in range(6)]
+        self.assertEqual(codes, [201] * 5 + [429])

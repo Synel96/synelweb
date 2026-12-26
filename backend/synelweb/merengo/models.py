@@ -117,6 +117,11 @@ class Order(models.Model):
     def __str__(self):
         return f"{self.name or 'Névtelen'} – {self.get_occasion_display() or 'félbehagyott'}"
 
+    @property
+    def number(self):
+        """What the customer and we call it by."""
+        return f"M-{1000 + self.pk}"
+
     def extras(self):
         """What costs extra, in words."""
         extras = []
@@ -180,3 +185,27 @@ class OrderFile(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class Withdrawal(models.Model):
+    """A consumer withdrawing from the contract at merengo.eu/elallas.
+
+    Decree 45/2014. (II. 26.) section 22 asks for this function, and for a receipt
+    with the statement and the time it was sent.
+    """
+
+    name = models.CharField("Név", max_length=120)
+    email = models.EmailField("E-mail")
+    # As they typed it: the number of the order, or when they placed it.
+    contract = models.CharField("Melyik rendelés", max_length=200)
+    note = models.TextField("Megjegyzés", blank=True)
+    created_at = models.DateTimeField("Beküldve", auto_now_add=True)
+    receipt_sent_at = models.DateTimeField("Igazolás elküldve", null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Elállás"
+        verbose_name_plural = "Elállások"
+
+    def __str__(self):
+        return f"{self.name} – {self.contract}"

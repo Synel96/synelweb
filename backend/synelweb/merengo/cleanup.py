@@ -3,6 +3,7 @@
 - finished orders (delivered or cancelled): the files after MERENGO_KEEP_DAYS,
   the order with its texts after MERENGO_FORGET_DAYS
 - drafts that were never sent in: everything, a day after they expire
+- withdrawals: after five years, when no claim can be made any more
 """
 
 import logging
@@ -12,9 +13,11 @@ from django.conf import settings
 from django.utils import timezone
 
 from . import storage
-from .models import Order
+from .models import Order, Withdrawal
 
 logger = logging.getLogger(__name__)
+
+WITHDRAWAL_DAYS = 5 * 365
 
 
 def delete_files(order):
@@ -25,7 +28,7 @@ def delete_files(order):
 
 
 def clean():
-    """Returns how many orders were cleaned; a failed one is tried again next time."""
+    """Returns how many were cleaned; a failed one is tried again next time."""
     now = timezone.now()
     finished = Order.objects.filter(
         status__in=Order.FINISHED,
@@ -42,8 +45,10 @@ def clean():
         status__in=Order.FINISHED,
         finished_at__lt=now - timedelta(days=settings.MERENGO_FORGET_DAYS),
     ).exclude(files_deleted_at=None)
-    cleaned = forgotten.count()
+    old = Withdrawal.objects.filter(created_at__lt=now - timedelta(days=WITHDRAWAL_DAYS))
+    cleaned = forgotten.count() + old.count()
     forgotten.delete()
+    old.delete()
     for order in [*finished, *drafts]:
         try:
             delete_files(order)

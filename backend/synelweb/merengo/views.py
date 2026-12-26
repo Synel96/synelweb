@@ -5,6 +5,8 @@
    POST orders/<id>/files/<n>/remove/
 3. POST orders/<id>/submit/          the form; the files are checked here
 
+POST withdrawals/                    withdrawing from the contract
+
 Everything after the first step needs the token. Errors carry a `code` for the
 site to put into words.
 """
@@ -25,10 +27,10 @@ from rest_framework.views import APIView
 
 from . import storage
 from .models import Order, OrderFile
-from .notifications import announce
+from .notifications import announce, announce_withdrawal
 from .prices import price_of
-from .serializers import FileRequestSerializer, SubmitSerializer
-from .throttles import OrderGlobalThrottle, OrderVisitorThrottle
+from .serializers import FileRequestSerializer, SubmitSerializer, WithdrawalSerializer
+from .throttles import OrderGlobalThrottle, OrderVisitorThrottle, WithdrawalThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -214,3 +216,19 @@ class OrderSubmitView(PublicView):
         serializer.save(status=Order.Status.NEW, submitted_at=timezone.now(), price=price)
         transaction.on_commit(lambda: announce(order))
         return None
+
+
+class WithdrawalView(PublicView):
+    throttle_classes = [WithdrawalThrottle]
+
+    def post(self, request):
+        """Saved first; `receipt` tells whether the e-mail about it has gone out too."""
+        if str(request.data.get("company", "")).strip():
+            return Response({"at": timezone.now(), "receipt": True}, status=status.HTTP_201_CREATED)
+        serializer = WithdrawalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        withdrawal = serializer.save()
+        receipt = announce_withdrawal(withdrawal)
+        return Response(
+            {"at": withdrawal.created_at, "receipt": receipt}, status=status.HTTP_201_CREATED
+        )
