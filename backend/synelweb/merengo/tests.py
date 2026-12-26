@@ -268,7 +268,7 @@ class SubmitTests(OrderTestCase):
         self.assertCountEqual(SCENE_IMAGES, ready)
 
     def test_the_music_of_the_new_scenes(self):
-        for scene, music in (("anyaknapja", "brahms-bolcsodal"), ("nevnap", "vivaldi-tavasz")):
+        for scene, music in (("anyaknapja", "brahms-bolcsodal"), ("nevnap", "vivaldi-tavasz"), ("kandallo", "jingle-bells")):
             order = self.start()
             response = self.submit([{"id": self.add()["id"]}], scene=scene, sceneMusic=music)
             self.assertEqual(response.status_code, 200, response.content)

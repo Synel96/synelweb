@@ -49,6 +49,7 @@ class Order(models.Model):
         CAKE = "szuletesnap", "Születésnapi torta"
         BUBBLE_MEADOW = "anyaknapja", "Buborékos rét"
         FLOWER_WAGON = "nevnap", "Virágos szekér"
+        FIRESIDE = "kandallo", "Karácsonyi kandalló"
         CHRISTMAS_TREE = "karacsony", "Karácsonyfa"
         CUSTOM = "egyedi", "Egyedi helyszín (felárral)"
 
@@ -75,6 +76,7 @@ class Order(models.Model):
         BIRTHDAY = "szuletesnapi", "Boldog születésnapot"
         LULLABY = "brahms-bolcsodal", "Brahms: Bölcsődal"
         SPRING = "vivaldi-tavasz", "Vivaldi: Tavasz"
+        JINGLE_BELLS = "jingle-bells", "Jingle Bells"
         SILENT_NIGHT = "csendes-ej", "Csendes éj"
 
     FINISHED = (Status.DELIVERED, Status.CANCELLED)
