@@ -267,6 +267,14 @@ class SubmitTests(OrderTestCase):
         ready = [scene for scene in Order.Scene if scene != Order.Scene.CUSTOM]
         self.assertCountEqual(SCENE_IMAGES, ready)
 
+    def test_the_music_of_the_new_scenes(self):
+        for scene, music in (("anyaknapja", "brahms-bolcsodal"), ("nevnap", "vivaldi-tavasz")):
+            order = self.start()
+            response = self.submit([{"id": self.add()["id"]}], scene=scene, sceneMusic=music)
+            self.assertEqual(response.status_code, 200, response.content)
+            order.refresh_from_db()
+            self.assertEqual((order.scene, order.scene_music), (scene, music))
+
     def test_required_fields(self):
         order = self.start()
         files = [{"id": self.add()["id"]}]

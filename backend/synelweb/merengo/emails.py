@@ -23,6 +23,7 @@ SCENE_IMAGES = {
     Order.Scene.PAVILION: "/minta/evfordulo.jpg",
     Order.Scene.CAKE: "/minta/szuletesnap.jpg",
     Order.Scene.BUBBLE_MEADOW: "/minta/anyaknapja.jpg",
+    Order.Scene.FLOWER_WAGON: "/minta/nevnap.jpg",
     Order.Scene.CHRISTMAS_TREE: "/minta/fa.jpg",
 }
 
