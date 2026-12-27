@@ -12,6 +12,7 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from . import cards
 from .models import Order
 from .prices import EXTENSION_PER_YEAR, forints, price_text
 
@@ -185,6 +186,24 @@ def send_paid(order):
     }
     subject = f"Megérkezett a fizetésed ({order.number})"
     return _send("paid", subject, order.email, context, [_terms()])
+
+
+def send_gift(order, note=""):
+    """The finished gift: its address, its password, and the card with the code of the address."""
+    gift = order.gift
+    context = {
+        "order": order,
+        "gift": gift,
+        "note": note,
+        "until": day(order.online_until().astimezone(BUDAPEST)),
+        "fee": forints(EXTENSION_PER_YEAR),
+    }
+    card = cards.draw(order.card, gift.url)
+    attachments = [
+        ("merengo-qr-kartya.png", cards.png(card), "image/png"),
+        ("merengo-qr-kartya-nyomtatashoz.pdf", cards.pdf(card), "application/pdf"),
+    ]
+    return _send("gift", f"Elkészült az emléked ({order.number})", order.email, context, attachments)
 
 
 def send_expiry(order):

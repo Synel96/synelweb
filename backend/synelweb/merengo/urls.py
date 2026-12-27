@@ -12,6 +12,6 @@ urlpatterns = [
         name="merengo-file-remove",
     ),
     path("orders/<uuid:public_id>/submit/", OrderSubmitView.as_view(), name="merengo-order-submit"),
-    path("gifts/<uuid:public_id>/unlock/", UnlockView.as_view(), name="merengo-gift-unlock"),
+    path("gifts/<slug:slug>/unlock/", UnlockView.as_view(), name="merengo-gift-unlock"),
     path("withdrawals/", WithdrawalView.as_view(), name="merengo-withdrawal"),
 ]

@@ -83,6 +83,16 @@ def delete_file(file):
     )
 
 
+def delete_others(order, kept):
+    """Delete everything uploaded to an order except these cloud ids, also what never got listed."""
+    for file in uploaded(order).keys() - set(kept):
+        # Public ids are unique within a type of file only by our naming, so try both.
+        for resource_type in set(RESOURCE_TYPES.values()):
+            cloudinary.uploader.destroy(
+                file, resource_type=resource_type, type=TYPE, invalidate=True, **_account()
+            )
+
+
 def delete_all(order):
     """Delete everything uploaded to an order, also what never got listed."""
     for resource_type in sorted(set(RESOURCE_TYPES.values())):
@@ -102,10 +112,11 @@ def private_link(file):
     )
 
 
-def open_preview(file, byte_range=None):
+def view_link(file):
     """A small JPEG of a photo, or a song as MP3, whatever was uploaded.
 
-    The address it is read from does not expire, so it must stay on the server.
+    This address does not expire: only for our own use, and for whoever has
+    opened a finished gift with its password.
     """
     size = {} if file.kind == "audio" else {"width": 1200, "height": 1200, "crop": "limit", "quality": "auto"}
     url, _ = cloudinary_url(
@@ -119,5 +130,11 @@ def open_preview(file, byte_range=None):
         api_secret=_account()["api_secret"],
         **size,
     )
+    return url
+
+
+def open_preview(file, byte_range=None):
+    """The same, read by the server."""
+    url = view_link(file)
     headers = {"Range": byte_range} if byte_range else {}
     return requests.get(url, headers=headers, stream=True, timeout=(5, 60))

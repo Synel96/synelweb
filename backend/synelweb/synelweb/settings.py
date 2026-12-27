@@ -281,7 +281,7 @@ DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "SynelWeb <noreply@synelweb
 MERENGO_ORIGINS = [o.strip() for o in os.getenv("MERENGO_ORIGINS", "https://merengo.eu").split(",") if o.strip()]
 # What one order may hold; the images are counted for the memories and for the
 # 3D models each. The sizes also depend on the Cloudinary plan.
-MERENGO_MAX_IMAGES = int(os.getenv("MERENGO_MAX_IMAGES", "20"))
+MERENGO_MAX_IMAGES = int(os.getenv("MERENGO_MAX_IMAGES", "10"))
 MERENGO_MAX_PLACE_IMAGES = int(os.getenv("MERENGO_MAX_PLACE_IMAGES", "50"))  # of all places
 MERENGO_MAX_MODEL_IMAGES = int(os.getenv("MERENGO_MAX_MODEL_IMAGES", "50"))  # of all figures
 MERENGO_MAX_AUDIOS = int(os.getenv("MERENGO_MAX_AUDIOS", "6"))

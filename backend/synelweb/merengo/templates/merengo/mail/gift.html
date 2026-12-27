@@ -1,0 +1,34 @@
+{% extends "merengo/mail/base.html" %}
+{% block preview %}Itt a címe, a jelszava és a QR-kártyája.{% endblock %}
+{% block content %}
+                <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">Elkészült az emléked</h1>
+                <p style="margin:0 0 16px;">Szia, {{ order.name }}!</p>{% if note %}
+                <p style="margin:0 0 16px;">{{ note|linebreaksbr }}</p>{% endif %}
+                <p style="margin:0 0 24px;">Nézd meg először te, mielőtt átadod. Nyisd meg, és írd be a jelszót.</p>
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td bgcolor="#dcaa50" style="border-radius:999px;"><a href="{{ gift.url }}" style="display:inline-block;padding:14px 28px;color:#102a4c;font-weight:600;text-decoration:none;">Megnyitom az emléket</a></td>
+                  </tr>
+                </table>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px;">
+                  <tr>
+                    <td width="30%" valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">Jelszó</td>
+                    <td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;font-size:20px;font-weight:600;">{{ gift.password }}</td>
+                  </tr>
+                  <tr>
+                    <td width="30%" valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">Címe</td>
+                    <td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;word-break:break-all;"><a href="{{ gift.url }}" style="color:#855a10;">{{ gift.url }}</a></td>
+                  </tr>
+                  <tr>
+                    <td width="30%" valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">Eddig elérhető</td>
+                    <td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ until }}</td>
+                  </tr>
+                </table>
+                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">Így adhatod át</h2>
+                <p style="margin:0 0 16px;">A levélhez csatoltuk a QR-kártyádat, képként és nyomtatható PDF-ként is. Kinyomtatva tedd borítékba, vagy küldd el a képet üzenetben.</p>
+                <p style="margin:0 0 16px;">A jelszó szándékosan nincs rajta a kártyán. Írd meg vagy mondd el annak, akinek az ajándékot szánod. A kis- és nagybetű nem számít.</p>
+                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">Változtatnál rajta?</h2>
+                <p style="margin:0 0 16px;">Egy kör javítás benne van az árban. Írd meg egyben, min változtassunk, a rendelésszámoddal ({{ order.number }}): <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
+                <p style="margin:0 0 16px;">A lejárat előtt e-mailben szólunk. Ha szeretnéd, utána évi <span style="white-space:nowrap;">{{ fee }}-ért</span> meghosszabbíthatod.</p>
+                <p style="margin:20px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:20px;">Merengő</p>
+{% endblock %}

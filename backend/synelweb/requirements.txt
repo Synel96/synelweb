@@ -16,3 +16,4 @@ requests
 APScheduler
 pywebpush
 stripe>=17,<18
+segno>=1.6,<2

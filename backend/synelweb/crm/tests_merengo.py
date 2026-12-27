@@ -317,7 +317,7 @@ class PasswordTests(MerengoTestCase):
         self.assertEqual(second["gift"], first["gift"])
         self.assertNotEqual(second["password"], first["password"])
         url = f"/api/merengo/gifts/{first['gift']}/unlock/"
-        for answer, status in ((first, 400), (second, 200)):
+        for answer, status in ((first, 400), (second, 409)):  # right, but still empty
             sent = self.client.post(url, {"password": answer["password"]}, content_type="application/json")
             self.assertEqual(sent.status_code, status)
 
@@ -330,6 +330,108 @@ class PasswordTests(MerengoTestCase):
         CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
         self.sign_in("szerk3")
         self.assertEqual(self.ask().status_code, 403)
+
+
+@override_settings(**MAIL)
+class GiftTests(MerengoTestCase):
+    def path_to(self, action):
+        return f"/crm-api/merengo/orders/{self.order.pk}/{action}/"
+
+    def act(self, action, data=None):
+        return self.client.post(
+            self.path_to(action),
+            data or {},
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+
+    def setUp(self):
+        super().setUp()
+        self.order.status, self.order.email = "paid", "teszt@pelda.hu"
+        self.order.scene_title, self.order.letter = "Te és én", "Szeretlek!"
+        self.order.save()
+        self.memory = self.order.files.create(kind="memory", cloud_id="m/1", name="m.jpg", note="Mi ketten")
+        self.sign_in()
+
+    def ready(self):
+        content = self.client.get(self.path_to("gift")).json()["content"]
+        content["scene"] = "rozsakert"
+        for place in content["places"]:
+            place["place"] = "bench"
+        return content
+
+    def test_put_together_from_the_order(self):
+        first = self.client.get(self.path_to("gift")).json()
+        self.assertFalse(first["saved"])
+        self.assertIn("/ajandek/", first["url"])
+        content = first["content"]
+        self.assertEqual((content["title"], content["letter"]), ("Te és én", "Szeretlek!"))
+        self.assertIn({"file": self.memory.pk, "caption": "Mi ketten"}, content["photos"])
+        self.assertEqual([p["title"] for p in content["places"]], [p["title"] for p in self.order.places])
+        saved = self.act("gift", self.ready()).json()
+        self.assertEqual((saved["saved"], saved["missing"], saved["url"]), (True, "", first["url"]))
+
+    def test_what_cannot_be_saved(self):
+        good = self.ready()
+        for wrong in (
+            {"photos": [{"file": 999_999, "caption": ""}]},
+            {"photos": good["photos"] * 2},
+            {"places": good["places"] + good["places"][:1] + [{"title": "x", "place": ""}]},
+            {"scene": "../x"},
+            {"title": ""},
+            {"names": ["Anna"] * 6},
+        ):
+            self.assertEqual(self.act("gift", {**good, **wrong}).status_code, 400, wrong)
+        Order.objects.update(status="new")
+        self.assertEqual(self.act("gift", good).status_code, 409)
+        self.assertEqual(self.act("deliver").status_code, 409)
+
+    def test_a_scene_with_names_needs_one(self):
+        nameless = {**self.ready(), "scene": "nevnap", "names": []}
+        self.assertIn("nevek", self.act("gift", nameless).json()["missing"])
+        self.assertEqual(self.act("gift", {**nameless, "names": ["Anna"]}).json()["missing"], "")
+
+    def test_handed_over_with_a_letter(self):
+        self.assertEqual(self.act("deliver").status_code, 409)  # nothing in it yet
+        self.act("gift", self.ready())
+        with mock.patch("merengo.emails._send", return_value=False):
+            self.assertEqual(self.act("deliver").status_code, 502)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.status, self.order.finished_at), ("paid", None))
+
+        self.assertEqual(self.act("deliver", {"note": "Remélem, <tetszik>!"}).json(), {"sent": True})
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "delivered")
+        begun = self.order.finished_at
+        gift = self.order.gift
+        self.assertIsNotNone(gift.sent_at)
+        [letter] = mail.outbox
+        for text in (letter.body, letter.alternatives[0][0]):
+            self.assertIn(gift.url, text)
+            self.assertIn(gift.password, text)
+            self.assertIn(day(self.order.online_until().astimezone(BUDAPEST)), text)
+        self.assertIn("&lt;tetszik&gt;", letter.alternatives[0][0])
+        self.assertEqual([a[2] for a in letter.attachments], ["image/png", "application/pdf"])
+
+        self.act("deliver")  # sent again: the two years do not start over
+        self.order.refresh_from_db()
+        self.assertEqual((len(mail.outbox), self.order.finished_at), (2, begun))
+
+    def test_card(self):
+        self.client.get(self.path_to("gift"))
+        card = self.client.get(self.path_to("card"), HTTP_ACCEPT="image/avif,image/webp")
+        self.assertEqual((card.status_code, card["Content-Type"]), (200, "image/png"))
+
+    def test_only_for_those_who_may_edit(self):
+        self.client.logout()
+        self.assertIn(self.client.get(self.path_to("gift")).status_code, (401, 403))
+        self.assertIn(self.client.get(self.path_to("card")).status_code, (401, 403))
+        editor = get_user_model().objects.create_user("szerk4", password="titok-12345", is_staff=True)
+        CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
+        self.sign_in("szerk4")
+        for action in ("gift", "deliver"):
+            self.assertEqual(self.act(action).status_code, 403)
+
 
 
 @override_settings(**PAYMENT_SETTINGS)

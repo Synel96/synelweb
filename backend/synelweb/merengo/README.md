@@ -29,6 +29,20 @@ Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,
 `no_place_images`, `no_figure_images`, `notes_missing`,
 `already_sent`, `expired`, `unavailable`.
 
+## A kész ajándék
+
+Egyetlen oldal nyitja meg mindet: `merengo.eu/ajandek/<slug>`; a tartalmat csak a jelszóra adja ki a szerver
+(`POST /api/merengo/gifts/<slug>/unlock/`, `gifts.py`). A CRM rendelésoldala fizetés után állítja össze:
+
+- `GET|POST /crm-api/merengo/orders/<id>/gift/`: a tartalma (`scene`, `title`, `names`, `photos`, `places`,
+  `letter`), először a rendelésből kitöltve. A `scene` és a helyszínek `place` mezője a merengo.eu 3D
+  jeleneteinek neve (`src/memory/themes.ts`, illetve a `PLACES` a `src/memory/content.ts`-ben): kész vagy ehhez a
+  rendeléshez épített.
+- `GET .../card/`: a QR-kártya (`cards.py`). A sablonjait a merengo repó `scripts/qr-card.mjs templates <mappa>`
+  parancsa rajzolja, a kódot a szerver írja bele.
+- `POST .../deliver/` (`note`): levél a vevőnek a címmel, a jelszóval és a kártyával (PNG és nyomtatható PDF).
+  „Átadva” lesz, és ettől számít a két év; ha a levél nem megy el, semmi sem változik. Újraküldhető.
+
 ## Adatvédelem
 
 - A fájlok „authenticated” típusúak: nincs nyilvános címük. Az adminból nyíló
@@ -36,7 +50,7 @@ Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,
 - A feliratok, a történetek és a levél csak az adminban látszik; a CRM, az értesítés és az
   e-mail csak hivatkozik a rendelésre.
 - Naponta fut a `clean_merengo_files`: a lezárt (átadott vagy lemondott)
-  rendelések fájljait 30 nap, magát a rendelést egy év után törli, az el nem küldött rendeléseket
+  rendelések fájljait 30 nap (amit az ajándék mutat, azt csak a lejáratkor), magát a rendelést egy év után törli, az el nem küldött rendeléseket
   mindenestül 3 nap után. Egy rendelés törlése a fájljait is törli.
 
 ## Beállítások (mind elhagyható)

@@ -3,6 +3,7 @@ import secrets
 import uuid
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
@@ -269,11 +270,10 @@ class OrderFile(models.Model):
 
 
 class Gift(models.Model):
-    """The finished memory and the password that opens it.
+    """The finished memory, at its own address, and the password that opens it.
 
-    Apart from the order, so that a gift left online longer still opens after its
-    order is forgotten; nothing here tells whose it is. The password is kept readable, so that we can
-    tell it again to a customer who has lost it.
+    The password is kept readable, so that we can tell it again to a customer
+    who has lost it.
     """
 
     class Result(models.TextChoices):
@@ -285,8 +285,13 @@ class Gift(models.Model):
     TRIES = 30
     TRIES_PERIOD = timedelta(days=1)
 
-    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
-    order = models.OneToOneField(Order, on_delete=models.SET_NULL, null=True, blank=True, related_name="gift")
+    # The end of its address. In no way a secret, but it tells nothing either.
+    slug = models.SlugField("Cím", max_length=40, default=passwords.address, unique=True, editable=False)
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="gift")
+    # What is in it, put together from the order (see gifts.py):
+    # {scene, title, photos: [{file, caption}], places: [{title, place}], letter}
+    content = models.JSONField("Tartalom", default=dict, blank=True)
+    sent_at = models.DateTimeField("Átadó levél elküldve", null=True, blank=True)
     password = models.CharField("Jelszó", max_length=40)
     changed_at = models.DateTimeField("Jelszó ideje")
     wrong_tries = models.PositiveSmallIntegerField("Hibás próbálkozások", default=0)
@@ -299,7 +304,18 @@ class Gift(models.Model):
         verbose_name_plural = "Ajándékok"
 
     def __str__(self):
-        return str(self.public_id)
+        return self.slug
+
+    @property
+    def url(self):
+        return f"{settings.MERENGO_SITE_URL}/ajandek/{self.slug}"
+
+    def files(self):
+        """The ids of the photos and the songs in it, which have to outlive the rest of the order."""
+        if not self.content:
+            return set()
+        photos = {photo["file"] for photo in self.content["photos"]}
+        return photos | set(self.order.files.filter(kind=OrderFile.Kind.AUDIO).values_list("pk", flat=True))
 
     def renew(self):
         """A new password; the old one stops working, and the guesses start again."""

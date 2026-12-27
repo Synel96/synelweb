@@ -1,8 +1,9 @@
 """Deletes the customers' files once they are not needed any more.
 
-- finished orders (delivered or cancelled): the files after MERENGO_KEEP_DAYS
-- a delivered order with its texts: when its two years online are over, but never
-  before the customer was told (see expiry.py)
+- finished orders (delivered or cancelled): the files after MERENGO_KEEP_DAYS,
+  except those that a delivered gift shows
+- a delivered order with its texts and its gift: when its two years online are over,
+  but never before the customer was told (see expiry.py)
 - a cancelled one: after MERENGO_FORGET_DAYS
 - drafts that were never sent in: everything, a day after they expire
 - withdrawals: after five years, when no claim can be made any more
@@ -24,8 +25,14 @@ WITHDRAWAL_DAYS = 5 * 365
 
 
 def delete_files(order):
-    storage.delete_all(order)
-    order.files.all().delete()
+    gift = getattr(order, "gift", None)
+    kept = order.files.filter(pk__in=gift.files() if gift and order.status == Order.Status.DELIVERED else [])
+    if kept:
+        storage.delete_others(order, [file.cloud_id for file in kept])
+        order.files.exclude(pk__in=[file.pk for file in kept]).delete()
+    else:
+        storage.delete_all(order)
+        order.files.all().delete()
     order.files_deleted_at = timezone.now()
     order.save(update_fields=["files_deleted_at"])
 
@@ -52,11 +59,17 @@ def clean():
         Q(expiry_warned_at=None) | Q(files_deleted_at=None)
     )
     expired = [order.pk for order in warned if order.online_until() <= now]
-    forgotten = Order.objects.filter(Q(pk__in=expired) | Q(pk__in=cancelled))
     old = Withdrawal.objects.filter(created_at__lt=now - timedelta(days=WITHDRAWAL_DAYS))
-    cleaned = forgotten.count() + old.count()
-    forgotten.delete()
+    cleaned = old.count()
     old.delete()
+    for order in Order.objects.filter(Q(pk__in=expired) | Q(pk__in=cancelled)):
+        try:
+            if order.files.exists():
+                storage.delete_all(order)
+            order.delete()
+            cleaned += 1
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not forget Merengő order %s", order.pk)
     for order in [*finished, *drafts]:
         try:
             delete_files(order)

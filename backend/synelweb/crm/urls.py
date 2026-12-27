@@ -1,7 +1,7 @@
 from django.urls import path
 
 from merengo.crm import FileLinkView, FilePreviewView
-from merengo.gifts import PasswordView
+from merengo.gifts import CardView, DeliverView, GiftView, PasswordView
 from merengo.offers import ExtensionView, InvoiceView, OfferView, PaidView
 
 from .audit import LogView
@@ -39,6 +39,9 @@ urlpatterns = [
     path("merengo/files/<int:pk>/link/", FileLinkView.as_view(), name="crm-merengo-link"),
     path("merengo/files/<int:pk>/preview/", FilePreviewView.as_view(), name="crm-merengo-preview"),
     path("merengo/orders/<int:pk>/offer/", OfferView.as_view(), name="crm-merengo-offer"),
+    path("merengo/orders/<int:pk>/gift/", GiftView.as_view(), name="crm-merengo-gift"),
+    path("merengo/orders/<int:pk>/card/", CardView.as_view(), name="crm-merengo-card"),
+    path("merengo/orders/<int:pk>/deliver/", DeliverView.as_view(), name="crm-merengo-deliver"),
     path("merengo/orders/<int:pk>/password/", PasswordView.as_view(), name="crm-merengo-password"),
     path("merengo/orders/<int:pk>/paid/", PaidView.as_view(), name="crm-merengo-paid"),
     path("merengo/orders/<int:pk>/extension/", ExtensionView.as_view(), name="crm-merengo-extension"),

@@ -28,6 +28,12 @@ def generate():
     return f"{first}-{second}-{secrets.randbelow(90) + 10}"
 
 
+def address():
+    """The end of the address of a gift, like "szirom-x7k2m9". Short, for the QR code on its card."""
+    word = secrets.choice([word for word in WORDS if len(word) <= 8])
+    return f"{word}-{''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(6))}"
+
+
 def plain(typed):
     """What counts of a typed password: not the capitals, the accents, the spaces or the hyphens."""
     letters = unicodedata.normalize("NFKD", typed).lower()
