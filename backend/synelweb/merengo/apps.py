@@ -7,4 +7,4 @@ class MerengoConfig(AppConfig):
     verbose_name = "Merengő"
 
     def ready(self):
-        from . import cors  # noqa: F401
+        from . import card, cors  # noqa: F401

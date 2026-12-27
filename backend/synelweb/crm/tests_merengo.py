@@ -6,7 +6,11 @@ from django.core import mail
 from django.test import override_settings
 from django.utils import timezone
 
+from merengo.emails import BUDAPEST
 from merengo.models import Order, OrderFile
+from payments.models import Payment
+from payments.tests import SETTINGS as PAYMENT_SETTINGS
+from payments.tests import StripeMixin
 
 from .models import AuditEntry, CrmLink, CrmProfile, CrmRecord
 from .tests import CrmApiTestCase
@@ -212,12 +216,29 @@ class OfferTests(MerengoTestCase):
         for status in ("awaiting", "paid"):
             self.assertFalse(self.upsert(COLLECTION, {**record, "status": status})[0]["ok"])
 
+    def test_invoice(self):
+        self.sign_in()
+        self.offer()
+        self.assertEqual(self.act("invoice", sent=True).status_code, 409)  # not paid yet
+        self.act("paid")
+        self.assertIsNone(self.load()[COLLECTION][0]["invoicedAt"])
+        self.assertEqual(self.act("invoice").status_code, 400)
+        for _ in range(2):
+            self.assertEqual(self.act("invoice", sent=True).json(), {"sent": True})
+        self.assertIsNotNone(self.load()[COLLECTION][0]["invoicedAt"])
+        self.assertEqual(Order.objects.get(pk=self.order.pk).status, "paid")
+        # The offer, the payment and the invoice, once each
+        self.assertEqual(CrmRecord.objects.filter(collection="activities").count(), 3)
+        self.act("invoice", sent=False)
+        self.assertIsNone(self.load()[COLLECTION][0]["invoicedAt"])
+
     def test_only_for_those_who_may_edit_orders(self):
         self.assertIn(self.client.post(f"/crm-api/merengo/orders/{self.order.pk}/offer/").status_code, (401, 403))
         editor = get_user_model().objects.create_user("szerk2", password="titok-12345", is_staff=True)
         CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
         self.sign_in("szerk2")
         self.assertEqual(self.offer().status_code, 403)
+        self.assertEqual(self.act("invoice", sent=True).status_code, 403)
         self.assertEqual(mail.outbox, [])
 
 
@@ -254,3 +275,98 @@ class PasswordTests(MerengoTestCase):
         CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
         self.sign_in("szerk3")
         self.assertEqual(self.ask().status_code, 403)
+
+
+@override_settings(**PAYMENT_SETTINGS)
+class CardTests(StripeMixin, OfferTests):
+    """Everything an offer does, with card payment on; and the payment itself."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake_stripe()
+
+    def payment(self):
+        return Payment.objects.filter(source_id=self.order.pk).first()
+
+    def subjects(self):
+        return [letter.subject for letter in mail.outbox]
+
+    def test_offer_paid_by_card(self):
+        self.sign_in()
+        self.offer()
+        payment = self.payment()
+        self.assertEqual(payment.amount, 21_500)
+        for text in (mail.outbox[0].body, mail.outbox[0].alternatives[0][0]):
+            self.assertIn(f"https://merengo.eu/fizetes?id={payment.public_id}", text)
+        self.assertEqual(self.checkout(payment).status_code, 200)
+        self.assertEqual(self.sessions.all["cs_1"].params["customer_email"], "teszt@pelda.hu")
+
+        self.assertEqual(self.webhook(payment).status_code, 200)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.status, self.order.payment), ("paid", "card"))
+        self.assertIsNotNone(self.order.paid_at)
+        self.assertEqual(
+            self.subjects()[1:],
+            [f"Megérkezett a fizetésed ({self.order.number})", "Merengő: kifizették kártyával"],
+        )
+        self.act("paid")  # the letter once more
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment, "card")
+
+    def test_the_offer_stands_until_the_end_of_its_last_day(self):
+        self.sign_in()
+        self.offer()
+        ends = self.payment().expires_at.astimezone(BUDAPEST)
+        self.assertEqual((ends.hour, ends.minute), (0, 0))
+        self.assertEqual((ends.date() - timezone.now().astimezone(BUDAPEST).date()).days, 9)
+
+    def test_a_new_offer_closes_the_one_before(self):
+        self.sign_in()
+        self.offer()
+        old = self.payment()
+        self.checkout(old)
+        self.offer(price=30_000)
+        self.assertEqual((self.state(old), self.state(self.payment())), ("closed", "open"))
+        self.assertEqual(self.sessions.all["cs_1"].status, "expired")
+
+    def test_paying_the_old_price_is_only_reported(self):
+        self.sign_in()
+        self.offer()
+        old = self.payment()
+        self.offer(price=30_000)
+        self.webhook(old)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "awaiting")
+        self.assertIn("ellenőrizd", self.subjects()[-1])
+        self.assertIn("pi_1", mail.outbox[-1].body)
+
+    def test_paid_by_transfer_cannot_be_paid_by_card_too(self):
+        self.sign_in()
+        self.offer()
+        payment = self.payment()
+        self.checkout(payment)
+        self.act("paid")
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment, "transfer")
+        self.assertEqual(self.sessions.all["cs_1"].status, "expired")
+        self.assertEqual(self.checkout(payment).status_code, 409)
+
+    def test_a_cancelled_order_cannot_be_paid(self):
+        self.sign_in()
+        self.offer()
+        Order.objects.filter(pk=self.order.pk).update(status="cancelled")
+        self.assertEqual(self.checkout(self.payment()).status_code, 409)
+
+    def test_no_letter_no_payment(self):
+        self.sign_in()
+        with mock.patch("merengo.emails._send", return_value=False):
+            self.assertEqual(self.offer().status_code, 502)
+        self.assertIsNone(self.payment())
+
+    def test_not_offered_while_it_is_off(self):
+        self.sign_in()
+        for name, value in (("MERENGO_CARD_PAYMENT", False), ("STRIPE_SECRET_KEY", "")):
+            with override_settings(**{name: value}):
+                self.assertEqual(self.offer().status_code, 200)
+        self.assertIsNone(self.payment())
+        self.assertNotIn("kártya", mail.outbox[-1].body.lower())

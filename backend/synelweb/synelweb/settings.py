@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "certificates",
     "sitecheck",
     "crm",
+    "payments",
     "merengo",
     "nested_admin",  # nested admin
 ]
@@ -302,6 +303,16 @@ MERENGO_BANK_ACCOUNT = os.getenv("MERENGO_BANK_ACCOUNT", "")
 MERENGO_BANK_NAME = os.getenv("MERENGO_BANK_NAME", "")
 MERENGO_SITE_URL = os.getenv("MERENGO_SITE_URL", "https://merengo.eu").rstrip("/")
 
+# --- Card payments (Stripe, see payments/README.md) ---
+# Both are needed; without them nobody is offered to pay by card. Keys that start
+# with sk_test_ take only test cards, and no real money.
+STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+# "1": the offers of Merengő can be paid by card as well.
+MERENGO_CARD_PAYMENT = os.getenv("MERENGO_CARD_PAYMENT", "") == "1"
+# The page of synelweb.hu where its customers can pay, once there is one.
+SYNELWEB_PAYMENT_PAGE = os.getenv("SYNELWEB_PAYMENT_PAGE", "")
+
 REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         # Per IP: enough for someone fixing a typo, not for a spam run.
@@ -311,6 +322,8 @@ REST_FRAMEWORK = {
         "merengo_orders_global": os.getenv("MERENGO_ORDER_GLOBAL_RATE", "30/day"),
         # Withdrawing from a contract: it sends an e-mail to a typed-in address.
         "merengo_withdrawals": os.getenv("MERENGO_WITHDRAWAL_RATE", "5/hour"),
+        # Opening Stripe's payment page.
+        "payment_checkout": os.getenv("PAYMENT_CHECKOUT_RATE", "30/hour"),
         # Each website check calls Google PageSpeed Insights (slow, quota)
         # and fetches the checked site: per visitor a minute, an hour and a
         # day, and a ceiling for everyone together (sitecheck/throttles.py).

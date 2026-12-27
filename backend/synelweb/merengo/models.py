@@ -17,7 +17,14 @@ def _hash(token):
 TITLE_LENGTH = 40
 # Places beyond the main scene that the price includes; merengo.eu says the same.
 PLACES_INCLUDED = 2
-FIGURES_INCLUDED = {"person": 2, "pet": 1}
+# Likewise; it depends on the price list (prices.py) that the order was sent in with.
+FIRST_PRICES = "2026-12"
+FIGURES_INCLUDED = {
+    FIRST_PRICES: {"person": 2, "pet": 1},
+    "2027-01": {"person": 2, "pet": 0},
+    "2027-01b": {"person": 2, "pet": 0},
+    "2027-01c": {"person": 2, "pet": 0},
+}
 
 
 class Order(models.Model):
@@ -86,6 +93,7 @@ class Order(models.Model):
 
     class Payment(models.TextChoices):
         TRANSFER = "transfer", "Banki átutalás"
+        CARD = "card", "Bankkártya"
 
     FINISHED = (Status.DELIVERED, Status.CANCELLED)
 
@@ -116,7 +124,7 @@ class Order(models.Model):
     recipient = models.CharField("Kinek szól", max_length=200, blank=True)
     letter = models.TextField("A levél szövege", blank=True)
     card = models.CharField("QR-kártya", max_length=12, choices=Card.choices, blank=True)
-    # What the customer was shown (see prices.py): {lines: [{name, amount}], total, atLeast}
+    # What the customer was shown (see prices.py): {list, lines: [{name, amount}], total, atLeast}
     price = models.JSONField("Ár", default=dict, blank=True)
     # {name, taxNumber (of a company, else empty), country, zip, city, address}
     billing = models.JSONField("Számlázási adatok", default=dict, blank=True)
@@ -129,6 +137,8 @@ class Order(models.Model):
     work_days = models.PositiveSmallIntegerField("Munkanapok a fizetés után", null=True, blank=True)
     offered_at = models.DateTimeField("Elfogadó levél elküldve", null=True, blank=True)
     paid_at = models.DateTimeField("Kifizetve", null=True, blank=True)
+    # Noted by hand in the CRM, which reminds us of it from the payment on.
+    invoiced_at = models.DateTimeField("Számla elküldve", null=True, blank=True)
 
     consent = models.BooleanField("Adatkezelési hozzájárulás", default=False)
 
@@ -152,6 +162,11 @@ class Order(models.Model):
         """What the customer and we call it by."""
         return f"M-{1000 + self.pk}"
 
+    @property
+    def figures_included(self):
+        # The first orders were saved without the name of their list.
+        return FIGURES_INCLUDED[self.price.get("list", FIRST_PRICES)]
+
     def extras(self):
         """What costs extra, in words."""
         extras = []
@@ -160,7 +175,7 @@ class Order(models.Model):
         if len(self.places) > PLACES_INCLUDED:
             extras.append(f"{len(self.places) - PLACES_INCLUDED} helyszín")
         for kind, name in (("person", "személy"), ("pet", "kisállat")):
-            count = sum(figure["kind"] == kind for figure in self.figures) - FIGURES_INCLUDED[kind]
+            count = sum(figure["kind"] == kind for figure in self.figures) - self.figures_included[kind]
             if count > 0:
                 extras.append(f"{count} {name}")
         return extras

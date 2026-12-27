@@ -8,7 +8,7 @@ import uuid
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("merengo", "0010_billing_and_payment"),
+        ("merengo", "0012_invoiced_at"),
     ]
 
     operations = [

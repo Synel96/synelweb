@@ -1,7 +1,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import FIGURES_INCLUDED, TITLE_LENGTH, Order, OrderFile, Withdrawal
+from .models import TITLE_LENGTH, Order, OrderFile, Withdrawal
 from .prices import PRICES
 
 MAX_PLACES = 5
@@ -28,7 +28,7 @@ class PlaceSerializer(serializers.Serializer):
 
 
 class FigureSerializer(serializers.Serializer):
-    kind = serializers.ChoiceField(choices=list(FIGURES_INCLUDED))
+    kind = serializers.ChoiceField(choices=["person", "pet"])
     name = serializers.CharField(max_length=80)
     about = serializers.CharField(min_length=10, max_length=2_000)
 
@@ -64,6 +64,10 @@ class SubmitSerializer(serializers.ModelSerializer):
     # Not required: a form opened before these were asked for can still be sent.
     billing = BillingSerializer(required=False)
     earlyStart = serializers.BooleanField(source="early_start", required=False)
+    # Card is not chosen here, only by paying with it (see card.py).
+    payment = serializers.ChoiceField(
+        choices=[Order.Payment.TRANSFER], required=False, allow_blank=True
+    )
     prices = serializers.ChoiceField(choices=list(PRICES), required=False)
     files = SentFileSerializer(many=True, allow_empty=False, max_length=200)
 

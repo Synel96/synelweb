@@ -254,6 +254,7 @@ class SubmitTests(OrderTestCase):
         self.assertEqual(
             order.price,
             {
+                "list": "2026-12",
                 "lines": [
                     {"name": "Alapcsomag", "amount": 12_500},
                     {"name": "2 további helyszín", "amount": 5_000},
@@ -263,6 +264,20 @@ class SubmitTests(OrderTestCase):
                 "atLeast": False,
             },
         )
+
+    def test_pets_cost_extra_on_the_new_list(self):
+        figures = [{"kind": kind} for kind in ("person", "person", "pet")]
+        order = Order(figures=figures, price=price_of("2027-01", "rozsakert", [], figures))
+        self.assertEqual(order.price["lines"][1:], [{"name": "1 kisállat", "amount": 2_000}])
+        self.assertEqual((order.price["total"], order.extras()), (14_500, ["1 kisállat"]))
+        self.assertEqual(price_of("2027-01b", "rozsakert", [], figures)["total"], 17_000)
+        family = [{"kind": kind} for kind in ("person", "person", "person", "pet")]
+        self.assertEqual(
+            price_of("2027-01c", "rozsakert", [], family)["lines"][1:],
+            [{"name": "1 további személy", "amount": 3_500}, {"name": "1 kisállat", "amount": 2_000}],
+        )
+        order.price = price_of("2026-12", "rozsakert", [], figures)
+        self.assertEqual((order.price["total"], order.extras()), (12_500, []))
 
     def test_every_occasion_has_a_card(self):
         for occasion in ("valentin", "anyaknapja", "evfordulo", "szuletesnap", "nevnap", "karacsony", "egyeb"):
@@ -448,9 +463,11 @@ class CorsTests(OrderTestCase):
             HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type",
         )
 
-    def test_merengo_may_only_order(self):
+    def test_merengo_may_only_order_and_pay(self):
         self.assertEqual(self.preflight(URL).headers.get("Access-Control-Allow-Origin"), ORIGIN)
         self.assertEqual(self.post(URL, HTTP_ORIGIN=ORIGIN).headers["Access-Control-Allow-Origin"], ORIGIN)
+        payment = "/api/payments/00000000-0000-4000-8000-000000000000/checkout/"
+        self.assertEqual(self.preflight(payment).headers.get("Access-Control-Allow-Origin"), ORIGIN)
         for path in ("/crm-api/auth/me/", "/api/quote-requests/"):
             self.assertNotIn("Access-Control-Allow-Origin", self.preflight(path).headers)
 

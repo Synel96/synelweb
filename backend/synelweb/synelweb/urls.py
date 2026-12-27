@@ -57,6 +57,8 @@ urlpatterns = [
     path("api/assistant/", include("assistant.urls")),
     # Orders from merengo.eu.
     path("api/merengo/", include("merengo.urls")),
+    # Paying by card, through Stripe.
+    path("api/payments/", include("payments.urls")),
     # The CRM (app.synelweb.hu): sign-in and content management.
     path("crm-api/", include("crm.urls")),
 ]

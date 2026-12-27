@@ -68,10 +68,21 @@ meg, elment-e az igazolás. Ha nem, kézzel kell elküldeni, erre az értesíté
   utalás adatai levélben. Az állapot „Fizetésre vár” lesz; ha a levél nem megy el, semmi sem változik.
 - `POST /crm-api/merengo/orders/<id>/paid/`: megjött a pénz. „Fizetve”, és visszaigazolás megy a
   szerződésről, mellette az ÁSZF (`<MERENGO_SITE_URL>/aszf.pdf`).
+- `POST /crm-api/merengo/orders/<id>/invoice/` (`sent`): elküldted a számlát (`false`: mégsem). Kifizetés után a
+  CRM addig jelzi a rendelésnél, hogy számlát kell küldeni, amíg ezt meg nem nyomod.
 
 A számlaszám nélkül (`MERENGO_BANK_ACCOUNT`) nem lehet elfogadni. Továbbiak: `MERENGO_BANK_HOLDER`,
 `MERENGO_BANK_NAME`. A számlázási adatok (`billing`), a fizetés módja (`payment`) és az azonnali kezdés
 kérése (`earlyStart`) az űrlappal érkeznek, de nem kötelezők. A számlát kézzel kell kiállítani.
+
+### Kártyával
+
+`card.py`, a `payments` app használatával (annak a README-je írja le a Stripe beállítását). Ha a
+`MERENGO_CARD_PAYMENT` értéke `1`, és a Stripe kulcsai is megvannak, az elfogadó levélbe egy „Fizetés
+bankkártyával” gomb is bekerül: a merengo.eu/fizetes oldalra visz, onnan a Stripe-ra. Ha fizettek, a rendelés
+magától „Fizetve” lesz, elmegy a visszaigazolás, és mi is kapunk értesítést. Átutaláskor továbbra is a CRM
+gombját kell megnyomni; ez a kártyás fizetést le is zárja. Újra elküldött ajánlatnál a régi link megszűnik.
+Ha mégis olyan rendelésre jön kártyás fizetés, amely már nem arra várt, arról külön figyelmeztetés megy.
 
 ## Az ajándék jelszava
 
