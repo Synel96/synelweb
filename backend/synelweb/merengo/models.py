@@ -285,12 +285,13 @@ class Gift(models.Model):
     TRIES = 30
     TRIES_PERIOD = timedelta(days=1)
 
-    # The end of its address. In no way a secret, but it tells nothing either.
-    slug = models.SlugField("Cím", max_length=40, default=passwords.address, unique=True, editable=False)
+    # The end of its address on merengo.eu, like "m-1007-x7k2": known once the work is finished
+    # and its link is given in the CRM. In no way a secret.
+    slug = models.SlugField("Cím", max_length=40, null=True, unique=True, editable=False)
+    # What is in it lies encrypted on merengo.eu. This opens it, and is given out for the
+    # password only; with this row deleted, nobody can read it any more.
+    key = models.CharField(max_length=43, blank=True, editable=False)
     order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="gift")
-    # What is in it, put together from the order (see gifts.py):
-    # {scene, title, photos: [{file, caption}], places: [{title, place}], letter}
-    content = models.JSONField("Tartalom", default=dict, blank=True)
     sent_at = models.DateTimeField("Átadó levél elküldve", null=True, blank=True)
     password = models.CharField("Jelszó", max_length=40)
     changed_at = models.DateTimeField("Jelszó ideje")
@@ -304,22 +305,16 @@ class Gift(models.Model):
         verbose_name_plural = "Ajándékok"
 
     def __str__(self):
-        return self.slug
+        return self.slug or str(self.order)
 
     @property
     def url(self):
         return f"{settings.MERENGO_SITE_URL}/ajandek/{self.slug}"
 
-    def files(self):
-        """The ids of the photos and the songs in it, which have to outlive the rest of the order."""
-        if not self.content:
-            return set()
-        photos = {photo["file"] for photo in self.content["photos"]}
-        return photos | set(self.order.files.filter(kind=OrderFile.Kind.AUDIO).values_list("pk", flat=True))
-
-    def models(self):
-        """The 3D files made for it that have arrived, by name."""
-        return {file.name: file for file in self.made.filter(ready=True)}
+    @property
+    def link(self):
+        """As it was given in the CRM: the address, and the key after the #. Never for the customer."""
+        return f"{self.url}#{self.key}" if self.slug else ""
 
     def renew(self):
         """A new password; the old one stops working, and the guesses start again."""
@@ -346,33 +341,6 @@ class Gift(models.Model):
         self.wrong_tries += 1
         self.save(update_fields=["wrong_tries", "first_wrong_at"])
         return self.Result.WRONG
-
-
-class GiftFile(models.Model):
-    """A 3D file made for one gift, such as the figure of a person. Uploaded in the CRM.
-
-    It stays out of the public code of merengo.eu, and is given out for the password only.
-    """
-
-    # How storage.py treats it
-    kind = "made"
-
-    gift = models.ForeignKey(Gift, on_delete=models.CASCADE, related_name="made")
-    # What the scene built for the order calls it: the name of the file without .glb
-    name = models.CharField("Név", max_length=40)
-    cloud_id = models.CharField(max_length=200, unique=True, editable=False)
-    size = models.PositiveBigIntegerField("Méret", default=0)
-    # Once it has really arrived
-    ready = models.BooleanField(default=False)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["name", "id"]
-        verbose_name = "3D fájl"
-        verbose_name_plural = "3D fájlok"
-
-    def __str__(self):
-        return self.name
 
 
 class Withdrawal(models.Model):

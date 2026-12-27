@@ -31,20 +31,18 @@ Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,
 
 ## A kész ajándék
 
-Egyetlen oldal nyitja meg mindet: `merengo.eu/ajandek/<slug>`; a tartalmat csak a jelszóra adja ki a szerver
-(`POST /api/merengo/gifts/<slug>/unlock/`, `gifts.py`). A CRM rendelésoldala fizetés után állítja össze:
+Minden emlék kézzel készül a merengo repóban (ott a README „Az elkészült ajándék” része írja le), a címe
+`merengo.eu/ajandek/<slug>`. A személyes tartalma titkosítva van kint, a kulcsát ez a szerver őrzi, és csak a jelszóra
+adja ki (`POST /api/merengo/gifts/<slug>/unlock/`, `gifts.py`). A CRM rendelésoldala fizetés után:
 
-- `GET|POST /crm-api/merengo/orders/<id>/gift/`: a tartalma (`scene`, `title`, `names`, `photos`, `places`,
-  `letter`), először a rendelésből kitöltve. A `scene` és a helyszínek `place` mezője a merengo.eu 3D
-  jeleneteinek neve (`src/memory/themes.ts`, illetve a `PLACES` a `src/memory/content.ts`-ben): kész vagy ehhez a
-  rendeléshez épített.
-- `POST .../gift/files/` (`name`, `size`), feltöltés, majd `POST .../gift/files/<n>/`: a rendeléshez készített 3D
-  fájl (`.glb`, legfeljebb 10 MB), például egy ember alakja. Nem kerül a weboldal kódjába: csak a jelszóra adjuk ki,
-  a nevével (`files`). Azonos néven feltöltve lecseréli a régit. `DELETE`: törli.
-- `GET .../card/`: a QR-kártya (`cards.py`). A sablonjait a merengo repó `scripts/qr-card.mjs templates <mappa>`
+- `GET|POST /crm-api/merengo/orders/<id>/gift/` (`link`): a kész emlék linkje, a végén `#` után a kulccsal. Csak
+  akkor fogadja el, ha már kint van az oldalon. A vevő a kulcs nélküli címet kapja.
+- `GET .../card/`: a választott QR-kártya (`cards.py`). A sablonjait a merengo repó `scripts/qr-card.mjs templates <mappa>`
   parancsa rajzolja, a kódot a szerver írja bele.
 - `POST .../deliver/` (`note`): levél a vevőnek a címmel, a jelszóval és a kártyával (PNG és nyomtatható PDF).
   „Átadva” lesz, és ettől számít a két év; ha a levél nem megy el, semmi sem változik. Újraküldhető.
+
+A lejáratkor a rendeléssel a kulcs is törlődik, onnantól a kint maradt titkosított tartalom olvashatatlan.
 
 ## Adatvédelem
 
@@ -53,7 +51,7 @@ Egyetlen oldal nyitja meg mindet: `merengo.eu/ajandek/<slug>`; a tartalmat csak 
 - A feliratok, a történetek és a levél csak az adminban látszik; a CRM, az értesítés és az
   e-mail csak hivatkozik a rendelésre.
 - Naponta fut a `clean_merengo_files`: a lezárt (átadott vagy lemondott)
-  rendelések fájljait 30 nap (amit az ajándék mutat, azt csak a lejáratkor), magát a rendelést egy év után törli, az el nem küldött rendeléseket
+  rendelések fájljait 30 nap, magát a rendelést egy év után törli, az el nem küldött rendeléseket
   mindenestül 3 nap után. Egy rendelés törlése a fájljait is törli.
 
 ## Beállítások (mind elhagyható)

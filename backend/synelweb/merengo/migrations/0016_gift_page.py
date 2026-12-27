@@ -1,16 +1,10 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
-import merengo.passwords
 
-
-def give_addresses(apps, schema_editor):
-    Gift = apps.get_model("merengo", "Gift")
+def delete_orphans(apps, schema_editor):
     # Their orders are gone, and so far there was nothing in them.
-    Gift.objects.filter(order=None).delete()
-    for gift in Gift.objects.all():
-        gift.slug = merengo.passwords.address()
-        gift.save(update_fields=["slug"])
+    apps.get_model("merengo", "Gift").objects.filter(order=None).delete()
 
 
 class Migration(migrations.Migration):
@@ -19,31 +13,21 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name="gift",
-            name="content",
-            field=models.JSONField(blank=True, default=dict, verbose_name="Tartalom"),
-        ),
-        migrations.AddField(
-            model_name="gift",
             name="sent_at",
             field=models.DateTimeField(blank=True, null=True, verbose_name="Átadó levél elküldve"),
         ),
         migrations.AddField(
             model_name="gift",
             name="slug",
-            field=models.CharField(max_length=40, null=True),
+            field=models.SlugField(editable=False, max_length=40, null=True, unique=True, verbose_name="Cím"),
         ),
-        migrations.RunPython(give_addresses, migrations.RunPython.noop),
-        migrations.AlterField(
+        migrations.AddField(
             model_name="gift",
-            name="slug",
-            field=models.SlugField(
-                default=merengo.passwords.address,
-                editable=False,
-                max_length=40,
-                unique=True,
-                verbose_name="Cím",
-            ),
+            name="key",
+            field=models.CharField(blank=True, default="", editable=False, max_length=43),
+            preserve_default=False,
         ),
+        migrations.RunPython(delete_orphans, migrations.RunPython.noop),
         migrations.AlterField(
             model_name="gift",
             name="order",

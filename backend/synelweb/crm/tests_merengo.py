@@ -7,7 +7,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from merengo.emails import BUDAPEST, day
-from merengo.models import Order, OrderFile, years_after
+from merengo.models import Gift, Order, OrderFile, years_after
 from payments.models import Payment
 from payments.tests import SETTINGS as PAYMENT_SETTINGS
 from payments.tests import StripeMixin
@@ -314,11 +314,14 @@ class PasswordTests(MerengoTestCase):
         self.assertEqual(self.ask().json(), first)
         self.assertNotIn(first["password"], str(self.load()))
         second = self.ask(renew=True).json()
-        self.assertEqual(second["gift"], first["gift"])
         self.assertNotEqual(second["password"], first["password"])
-        url = f"/api/merengo/gifts/{first['gift']}/unlock/"
-        for answer, status in ((first, 400), (second, 409)):  # right, but still empty
-            sent = self.client.post(url, {"password": answer["password"]}, content_type="application/json")
+        Gift.objects.update(slug="m-1007-x7k2", key="K" * 43)
+        for answer, status in ((first, 400), (second, 200)):
+            sent = self.client.post(
+                "/api/merengo/gifts/m-1007-x7k2/unlock/",
+                {"password": answer["password"]},
+                content_type="application/json",
+            )
             self.assertEqual(sent.status_code, status)
 
     def test_only_for_those_who_may_edit_orders(self):
@@ -350,50 +353,47 @@ class GiftTests(MerengoTestCase):
         self.order.status, self.order.email = "paid", "teszt@pelda.hu"
         self.order.scene_title, self.order.letter = "Te és én", "Szeretlek!"
         self.order.save()
-        self.memory = self.order.files.create(kind="memory", cloud_id="m/1", name="m.jpg", note="Mi ketten")
         self.sign_in()
+        look = mock.patch("merengo.gifts.requests.head")
+        self.head = look.start()
+        self.addCleanup(look.stop)
+        self.head.return_value = mock.Mock(
+            status_code=200, headers={"Content-Type": "application/octet-stream"}
+        )
 
-    def ready(self):
-        content = self.client.get(self.path_to("gift")).json()["content"]
-        content["scene"] = "rozsakert"
-        for place in content["places"]:
-            place["place"] = "bench"
-        return content
+    LINK = "https://merengo.eu/ajandek/m-1007-x7k2#" + "aB3_-" * 8 + "xyz"
 
-    def test_put_together_from_the_order(self):
-        first = self.client.get(self.path_to("gift")).json()
-        self.assertFalse(first["saved"])
-        self.assertIn("/ajandek/", first["url"])
-        content = first["content"]
-        self.assertEqual((content["title"], content["letter"]), ("Te és én", "Szeretlek!"))
-        self.assertIn({"file": self.memory.pk, "caption": "Mi ketten"}, content["photos"])
-        self.assertEqual([p["title"] for p in content["places"]], [p["title"] for p in self.order.places])
-        saved = self.act("gift", self.ready()).json()
-        self.assertEqual((saved["saved"], saved["missing"], saved["url"]), (True, "", first["url"]))
+    def test_the_link_of_the_finished_work(self):
+        self.assertEqual(self.client.get(self.path_to("gift")).json(), {"link": "", "url": "", "sentAt": None})
+        self.assertEqual(self.client.get(self.path_to("card")).status_code, 404)
+        saved = self.act("gift", {"link": f" {self.LINK} "}).json()
+        self.assertEqual((saved["link"], saved["url"]), (self.LINK, "https://merengo.eu/ajandek/m-1007-x7k2"))
+        self.head.assert_called_with("https://merengo.eu/ajandekok/m-1007-x7k2/tartalom.bin", timeout=10)
 
-    def test_what_cannot_be_saved(self):
-        good = self.ready()
+    def test_links_refused(self):
         for wrong in (
-            {"photos": [{"file": 999_999, "caption": ""}]},
-            {"photos": good["photos"] * 2},
-            {"places": good["places"] + good["places"][:1] + [{"title": "x", "place": ""}]},
-            {"scene": "../x"},
-            {"title": ""},
-            {"names": ["Anna"] * 6},
+            None, 5, "", "https://merengo.eu/ajandek/m-1007-x7k2", self.LINK + "a",
+            self.LINK.replace("merengo.eu", "pelda.hu"), self.LINK.replace("m-1007", "../m"),
         ):
-            self.assertEqual(self.act("gift", {**good, **wrong}).status_code, 400, wrong)
+            self.assertEqual(self.act("gift", {"link": wrong}).status_code, 400, wrong)
+        for answer in (mock.Mock(status_code=404, headers={}), mock.Mock(status_code=200, headers={"Content-Type": "text/html"})):
+            self.head.return_value = answer
+            self.assertIn("nincs kint", self.act("gift", {"link": self.LINK}).json()["detail"])
+        self.head.side_effect = requests.ConnectionError("down")
+        with self.assertLogs("merengo.gifts", "ERROR"):
+            self.assertEqual(self.act("gift", {"link": self.LINK}).status_code, 409)
+
+    def test_a_link_belongs_to_one_order(self):
+        self.act("gift", {"link": self.LINK})
+        self.order = Order.objects.create(status="paid", name="Más", email="mas@pelda.hu")
+        self.assertIn("másik", self.act("gift", {"link": self.LINK}).json()["detail"])
         Order.objects.update(status="new")
-        self.assertEqual(self.act("gift", good).status_code, 409)
+        self.assertEqual(self.act("gift", {"link": self.LINK}).status_code, 409)
         self.assertEqual(self.act("deliver").status_code, 409)
 
-    def test_a_scene_with_names_needs_one(self):
-        nameless = {**self.ready(), "scene": "nevnap", "names": []}
-        self.assertIn("nevek", self.act("gift", nameless).json()["missing"])
-        self.assertEqual(self.act("gift", {**nameless, "names": ["Anna"]}).json()["missing"], "")
-
     def test_handed_over_with_a_letter(self):
-        self.assertEqual(self.act("deliver").status_code, 409)  # nothing in it yet
-        self.act("gift", self.ready())
+        self.assertEqual(self.act("deliver").status_code, 409)  # no link yet
+        self.act("gift", {"link": self.LINK})
         with mock.patch("merengo.emails._send", return_value=False):
             self.assertEqual(self.act("deliver").status_code, 502)
         self.order.refresh_from_db()
@@ -408,6 +408,7 @@ class GiftTests(MerengoTestCase):
         [letter] = mail.outbox
         for text in (letter.body, letter.alternatives[0][0]):
             self.assertIn(gift.url, text)
+            self.assertNotIn(gift.key, text)
             self.assertIn(gift.password, text)
             self.assertIn(day(self.order.online_until().astimezone(BUDAPEST)), text)
         self.assertIn("&lt;tetszik&gt;", letter.alternatives[0][0])
@@ -417,59 +418,8 @@ class GiftTests(MerengoTestCase):
         self.order.refresh_from_db()
         self.assertEqual((len(mail.outbox), self.order.finished_at), (2, begun))
 
-    def upload(self, name="anna", size=1000, arrived=900):
-        made = self.act("gift/files", {"name": name, "size": size})
-        self.assertEqual(made.status_code, 201, made.content)
-        with mock.patch("merengo.storage.arrived", return_value=arrived):
-            return made.json(), self.act(f"gift/files/{made.json()['id']}")
-
-    @override_settings(CLOUDINARY_URL="cloudinary://key:secret@test-cloud")
-    def test_3d_files_only_for_the_password(self):
-        first, done = self.upload()
-        self.assertEqual(done.json(), {"id": first["id"], "name": "anna", "size": 900})
-        self.assertIn("/raw/upload", first["upload"]["url"])
-        self.assertEqual(first["upload"]["fields"]["type"], "authenticated")
-        self.assertNotIn("allowed_formats", first["upload"]["fields"])
-
-        # Of the same name: the new one takes its place, once it is there.
-        with mock.patch("merengo.storage.delete_file") as delete:
-            second, _ = self.upload(arrived=None)
-            delete.assert_not_called()
-            self.assertEqual([f["id"] for f in self.client.get(self.path_to("gift")).json()["files"]], [first["id"]])
-            third, _ = self.upload(arrived=800)
-            self.assertEqual(delete.call_count, 2)
-        self.act("gift", self.ready())
-        gift = self.client.get(self.path_to("gift")).json()
-        self.assertEqual(gift["files"], [{"id": third["id"], "name": "anna", "size": 800}])
-
-        self.order.refresh_from_db()
-        unlock = f"/api/merengo/gifts/{self.order.gift.slug}/unlock/"
-        wrong = self.client.post(unlock, {"password": "rossz"}, content_type="application/json")
-        self.assertNotIn("files", wrong.json())
-        right = self.client.post(unlock, {"password": self.order.gift.password}, content_type="application/json")
-        self.assertRegex(right.json()["files"]["anna"], r"^https://res.cloudinary.com/.*/raw/authenticated/s--.*\.glb$")
-
-        with mock.patch("merengo.storage.delete_file"):
-            gone = self.client.delete(
-                self.path_to(f"gift/files/{third['id']}"),
-                HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
-            )
-        self.assertEqual(gone.status_code, 204)
-        self.assertEqual(self.client.get(self.path_to("gift")).json()["files"], [])
-
-    @override_settings(CLOUDINARY_URL="cloudinary://key:secret@test-cloud")
-    def test_3d_files_refused(self):
-        for wrong in ({"name": "Anna.glb", "size": 5}, {"name": "../a", "size": 5}, {"name": "a", "size": 11 << 20}, {}):
-            self.assertEqual(self.act("gift/files", wrong).status_code, 400, wrong)
-        with mock.patch("merengo.storage.delete_file"):
-            self.assertEqual(self.upload(arrived=11 << 20)[1].status_code, 400)
-        mine, _ = self.upload()
-        other = Order.objects.create(status="paid", name="Más", email="mas@pelda.hu")
-        self.order = other
-        self.assertEqual(self.act(f"gift/files/{mine['id']}").status_code, 404)
-
     def test_card(self):
-        self.client.get(self.path_to("gift"))
+        self.act("gift", {"link": self.LINK})
         card = self.client.get(self.path_to("card"), HTTP_ACCEPT="image/avif,image/webp")
         self.assertEqual((card.status_code, card["Content-Type"]), (200, "image/png"))
 

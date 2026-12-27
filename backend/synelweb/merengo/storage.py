@@ -8,7 +8,6 @@ open only through a short-lived link made here.
 import time
 
 import cloudinary.api
-import cloudinary.exceptions
 import cloudinary.uploader
 import requests
 from cloudinary.utils import api_sign_request, cloudinary_url, private_download_url
@@ -19,7 +18,7 @@ FOLDER = "merengo"
 TYPE = "authenticated"
 LINK_SECONDS = 600
 # Cloudinary keeps sound among the videos.
-RESOURCE_TYPES = {"memory": "image", "place": "image", "model": "image", "audio": "video", "made": "raw"}
+RESOURCE_TYPES = {"memory": "image", "place": "image", "model": "image", "audio": "video"}
 IMAGE_FORMATS = "jpg,jpeg,png,webp,avif,heic,heif"
 FORMATS = {
     "memory": IMAGE_FORMATS,
@@ -48,12 +47,11 @@ def sign_upload(file):
     params = {
         "public_id": file.cloud_id,
         "type": TYPE,
+        "allowed_formats": FORMATS[file.kind],
         # A signature cannot be used again to swap the file for another.
         "overwrite": "false",
         "timestamp": str(int(time.time())),
     }
-    if file.kind in FORMATS:
-        params["allowed_formats"] = FORMATS[file.kind]
     return {
         "url": f"https://api.cloudinary.com/v1_1/{account['cloud_name']}/{RESOURCE_TYPES[file.kind]}/upload",
         "fields": {
@@ -79,31 +77,10 @@ def uploaded(order):
     return found
 
 
-def arrived(file):
-    """The size of an uploaded file, or None if it is not there."""
-    try:
-        found = cloudinary.api.resource(
-            file.cloud_id, resource_type=RESOURCE_TYPES[file.kind], type=TYPE, **_account()
-        )
-    except cloudinary.exceptions.NotFound:
-        return None
-    return found.get("bytes") or 0
-
-
 def delete_file(file):
     cloudinary.uploader.destroy(
         file.cloud_id, resource_type=RESOURCE_TYPES[file.kind], type=TYPE, invalidate=True, **_account()
     )
-
-
-def delete_others(order, kept):
-    """Delete everything uploaded to an order except these cloud ids, also what never got listed."""
-    for file in uploaded(order).keys() - set(kept):
-        # Public ids are unique within a type of file only by our naming, so try both.
-        for resource_type in set(RESOURCE_TYPES.values()):
-            cloudinary.uploader.destroy(
-                file, resource_type=resource_type, type=TYPE, invalidate=True, **_account()
-            )
 
 
 def delete_all(order):
@@ -125,11 +102,10 @@ def private_link(file):
     )
 
 
-def view_link(file):
+def open_preview(file, byte_range=None):
     """A small JPEG of a photo, or a song as MP3, whatever was uploaded.
 
-    This address does not expire: only for our own use, and for whoever has
-    opened a finished gift with its password.
+    The address it is read from does not expire, so it must stay on the server.
     """
     size = {} if file.kind == "audio" else {"width": 1200, "height": 1200, "crop": "limit", "quality": "auto"}
     url, _ = cloudinary_url(
@@ -143,25 +119,5 @@ def view_link(file):
         api_secret=_account()["api_secret"],
         **size,
     )
-    return url
-
-
-def made_link(file):
-    """The 3D file as it is; does not expire either, so it is for the same people only."""
-    url, _ = cloudinary_url(
-        file.cloud_id,
-        resource_type=RESOURCE_TYPES[file.kind],
-        type=TYPE,
-        sign_url=True,
-        secure=True,
-        cloud_name=_account()["cloud_name"],
-        api_secret=_account()["api_secret"],
-    )
-    return url
-
-
-def open_preview(file, byte_range=None):
-    """The same, read by the server."""
-    url = view_link(file)
     headers = {"Range": byte_range} if byte_range else {}
     return requests.get(url, headers=headers, stream=True, timeout=(5, 60))

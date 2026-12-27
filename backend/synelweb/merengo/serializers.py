@@ -6,9 +6,6 @@ from .prices import PRICES
 
 MAX_PLACES = 5
 MAX_FIGURES = 6
-# In the main scene of a finished gift; an order takes as many (MERENGO_MAX_IMAGES).
-MAX_POLAROIDS = 10
-MAX_NAMES = 5
 
 
 class FileRequestSerializer(serializers.Serializer):
@@ -61,44 +58,6 @@ class ExtensionSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=2_000, required=False, allow_blank=True, default="")
     # The end that the CRM showed, so that pressing twice does not extend it twice
     until = serializers.DateTimeField()
-
-
-class GiftPhotoSerializer(serializers.Serializer):
-    file = serializers.IntegerField()
-    caption = serializers.CharField(max_length=300, allow_blank=True)
-
-
-class GiftPlaceSerializer(serializers.Serializer):
-    title = serializers.CharField(max_length=TITLE_LENGTH)
-    # The name of a 3D place on merengo.eu (components/memory/TripView.tsx): a ready one
-    # or one built for this order. Empty while it is not decided.
-    place = serializers.RegexField(r"^[a-z0-9-]*$", max_length=40, allow_blank=True)
-
-
-class GiftSerializer(serializers.Serializer):
-    """What is in a gift, as put together in the CRM."""
-
-    # Likewise, of a theme (src/memory/themes.ts)
-    scene = serializers.RegexField(r"^[a-z0-9-]*$", max_length=40, allow_blank=True)
-    title = serializers.CharField(max_length=TITLE_LENGTH)
-    photos = GiftPhotoSerializer(many=True, max_length=MAX_POLAROIDS)
-    places = GiftPlaceSerializer(many=True, max_length=MAX_PLACES)
-    letter = serializers.CharField(max_length=5_000, allow_blank=True)
-    # Spelled out in some scenes: in flowers (the first one), or on the stockings
-    names = serializers.ListField(child=serializers.CharField(max_length=20), max_length=MAX_NAMES)
-
-    def validate_photos(self, photos):
-        known = self.context["order"].files.filter(kind__in=OrderFile.IMAGES).values_list("pk", flat=True)
-        chosen = [photo["file"] for photo in photos]
-        if not set(chosen) <= set(known) or len(set(chosen)) < len(chosen):
-            raise serializers.ValidationError("Az egyik kép már nincs meg.")
-        return photos
-
-    def validate_places(self, places):
-        # Their music belongs to them by their number.
-        if len(places) != len(self.context["order"].places):
-            raise serializers.ValidationError("Minden megrendelt helyszínnek szerepelnie kell.")
-        return places
 
 
 class SubmitSerializer(serializers.ModelSerializer):

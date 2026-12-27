@@ -509,7 +509,7 @@ class CleanupTests(OrderTestCase):
         prefixes = {call.args[0] for call in self.delete_resources_by_prefix.call_args_list}
         self.assertEqual(prefixes, {storage.folder(o) for o in (old, cancelled, abandoned)})
         types = {call.kwargs["resource_type"] for call in self.delete_resources_by_prefix.call_args_list}
-        self.assertEqual(types, {"image", "video", "raw"})
+        self.assertEqual(types, {"image", "video"})
         self.assertEqual(cleanup.clean(), 0)
 
     def test_a_delivered_order_is_kept_for_two_years(self):
@@ -667,7 +667,7 @@ class AdminTests(OrderTestCase):
         url = reverse("admin:merengo_order_delete", args=[self.item.pk])
         self.client.post(url, {"post": "yes"}, secure=True)
         self.assertFalse(Order.objects.exists())
-        self.assertEqual(self.delete_resources_by_prefix.call_count, 3)
+        self.assertEqual(self.delete_resources_by_prefix.call_count, 2)
 
 
 @override_settings(EMAIL_HOST="smtp.example", QUOTE_NOTIFY_EMAIL="en@pelda.hu")
@@ -827,22 +827,8 @@ class GiftTests(APITestCase):
     def setUp(self):
         self.order, _ = Order.start()
         self.order.status = "in_progress"
-        self.order.places = [{"title": "Első randi", "story": "A tónál.", "music": "bach-preludium"}]
         self.order.save()
-        files = [("memory", None, "a"), ("audio", None, "dal"), ("place", 1, "hely")]
-        self.photo, self.song, self.unused = [
-            OrderFile.objects.create(order=self.order, kind=kind, place=place, cloud_id=f"m/{name}", name=name)
-            for kind, place, name in files
-        ]
-        self.gift = Gift(order=self.order)
-        self.gift.content = {
-            "scene": "rozsakert",
-            "title": "Te és én",
-            "photos": [{"file": self.photo.pk, "caption": "Mi ketten"}],
-            "places": [{"title": "Első randi", "place": "bench"}],
-            "letter": "Szeretlek!",
-            "names": ["Anna"],
-        }
+        self.gift = Gift(order=self.order, slug="m-1007-x7k2", key="K" * 43)
         self.gift.renew()
         self.url = f"/api/merengo/gifts/{self.gift.slug}/unlock/"
 
@@ -860,7 +846,7 @@ class GiftTests(APITestCase):
         self.gift.password = "alma-csillag-47"
         self.gift.save()
         for typed in ("alma-csillag-47", " Alma Csillag 47 ", "ALMÁ-csillág47"):
-            self.assertEqual(self.unlock(typed).json()["title"], "Te és én", typed)
+            self.assertEqual(self.unlock(typed).json()["key"], "K" * 43, typed)
         for typed in ("alma-csillag-48", "", None, 47, "a" * 500):
             self.assertEqual(self.unlock(typed).json(), {"code": "wrong_password"}, typed)
         unknown = self.url.replace(self.gift.slug, "alma-222222")
@@ -878,20 +864,10 @@ class GiftTests(APITestCase):
         self.gift.refresh_from_db()
         self.assertEqual(self.gift.wrong_tries, 1)
 
-    def test_what_its_page_gets(self):
-        content = self.unlock(self.gift.password).json()
-        self.assertEqual(content["photos"][0]["caption"], "Mi ketten")
-        self.assertRegex(content["photos"][0]["src"], r"^https://res.cloudinary.com/test-cloud/image/authenticated/s--.*/m/a.jpg$")
-        self.assertRegex(content["music"], r"/video/authenticated/.*/m/dal.mp3$")
-        self.assertEqual(
-            content["places"], [{"title": "Első randi", "place": "bench", "music": "/zene/bach-preludium.mp3"}]
-        )
-        self.assertNotIn("top-secret", str(content))
-
     def test_remembered_until_the_password_changes(self):
         ask = lambda value: self.client.post(self.url, {"pass": value}, format="json", secure=True)
         remembered = self.unlock(self.gift.password).json()["pass"]
-        self.assertEqual(ask(remembered).json()["title"], "Te és én")
+        self.assertEqual(ask(remembered).json()["key"], "K" * 43)
         for wrong in ("", None, 5, remembered + "x"):
             self.assertEqual(ask(wrong).json(), {"code": "ask_again"})
         self.gift.refresh_from_db()
@@ -899,53 +875,15 @@ class GiftTests(APITestCase):
         self.gift.renew()
         self.assertEqual(ask(remembered).json(), {"code": "ask_again"})
 
-    def test_closed_unless_paid_for_and_ready(self):
-        Gift.objects.update(content={})
-        self.assertEqual(self.unlock(self.gift.password).json(), {"code": "not_ready"})
+    def test_closed_unless_paid_for(self):
         Order.objects.update(status="cancelled")
         self.assertEqual(self.unlock(self.gift.password).status_code, 404)
 
-    def test_what_it_shows_is_kept_as_long_as_it_is_online(self):
-        ago = timezone.now() - timedelta(days=31)
-        Order.objects.update(status="delivered", submitted_at=ago, finished_at=ago)
-        for name in ("anna", "felbe"):
-            self.gift.made.create(name=name, cloud_id=f"m/{name}.glb", ready=name == "anna")
-        listed = {
-            "image": ["m/a", "m/hely", "m/arva"],
-            "video": ["m/dal"],
-            "raw": ["m/anna.glb", "m/felbe.glb"],
-        }
-        with (
-            mock.patch("cloudinary.api.resources") as resources,
-            mock.patch("cloudinary.uploader.destroy") as destroy,
-            mock.patch("cloudinary.api.delete_resources_by_prefix") as delete_all,
-        ):
-            resources.side_effect = lambda resource_type, **_: {
-                "resources": [{"public_id": name} for name in listed[resource_type]]
-            }
-            self.assertEqual((cleanup.clean(), cleanup.clean()), (1, 0))
-            self.assertEqual({call.args[0] for call in destroy.call_args_list}, {"m/hely", "m/arva", "m/felbe.glb"})
-            delete_all.assert_not_called()
-            self.assertEqual(self.unlock(self.gift.password).status_code, 200)
-            self.assertEqual({file.name for file in self.order.files.all()}, {"a", "dal"})
-
-            ago = timezone.now() - timedelta(days=750)
-            Order.objects.update(finished_at=ago, expiry_warned_at=timezone.now() - timedelta(days=46))
-            delete_all.side_effect = RuntimeError("down")
-            with self.assertLogs("merengo.cleanup", "ERROR"):
-                self.assertEqual(cleanup.clean(), 0)
-            delete_all.side_effect = None
-            self.assertEqual(cleanup.clean(), 1)
-        self.assertFalse(Order.objects.exists() or Gift.objects.exists())
-
     def test_every_address_fits_on_every_card(self):
-        longest = max((word for word in passwords.WORDS if len(word) <= 8), key=len)
-        url = f"https://merengo.eu/ajandek/{longest}-222222"
+        url = f"https://merengo.eu/ajandek/{'w' * 17}"
         blank = cards.draw("nincs ilyen", url)
         for card in Order.Card.values:
             picture = cards.draw(card, url)
             self.assertEqual(picture.size, (1500, 2100))
         self.assertEqual(blank.tobytes(), cards.draw("egyeb", url).tobytes())
         self.assertTrue(cards.pdf(picture).startswith(b"%PDF"))
-        for _ in range(50):
-            self.assertRegex(passwords.address(), r"^[a-z]{3,8}-[a-z2-9]{6}$")
