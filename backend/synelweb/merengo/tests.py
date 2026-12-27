@@ -12,9 +12,9 @@ from rest_framework.test import APITestCase
 
 from crm.models import CrmLink, CrmRecord
 
-from . import cleanup, storage
+from . import cleanup, passwords, storage
 from .emails import SCENE_IMAGES, moment
-from .models import Order, OrderFile, Withdrawal
+from .models import Gift, Order, OrderFile, Withdrawal
 from .notifications import announce, announce_withdrawal, summary
 from .prices import price_of
 
@@ -726,3 +726,47 @@ class WithdrawalTests(APITestCase):
     def test_limited_per_visitor(self):
         codes = [self.post().status_code for _ in range(6)]
         self.assertEqual(codes, [201] * 5 + [429])
+
+
+class GiftTests(APITestCase):
+    def setUp(self):
+        self.order, _ = Order.start()
+        self.gift = Gift(order=self.order)
+        self.gift.renew()
+        self.url = f"/api/merengo/gifts/{self.gift.public_id}/unlock/"
+
+    def unlock(self, password):
+        return self.client.post(self.url, {"password": password}, format="json", secure=True)
+
+    def test_passwords_are_simple_words_without_accents(self):
+        self.assertEqual(len(passwords.WORDS), len(set(passwords.WORDS)))
+        # With 30 guesses a day for two years, about one chance in seventy
+        self.assertGreater(len(passwords.WORDS), 120)
+        for _ in range(50):
+            self.assertRegex(passwords.generate(), r"^[a-z]{3,11}-[a-z]{3,11}-[1-9][0-9]$")
+
+    def test_opens_however_it_is_typed(self):
+        self.gift.password = "alma-csillag-47"
+        self.gift.save()
+        for typed in ("alma-csillag-47", " Alma Csillag 47 ", "ALMÁ-csillág47"):
+            self.assertEqual(self.unlock(typed).json()["status"], "open", typed)
+        for typed in ("alma-csillag-48", "", None, 47, "a" * 500):
+            self.assertEqual(self.unlock(typed).json(), {"code": "wrong_password"}, typed)
+        unknown = self.url.replace(str(self.gift.public_id), str(self.order.public_id))
+        self.assertEqual(self.client.post(unknown, {"password": "x"}, format="json", secure=True).status_code, 404)
+
+    def test_too_many_wrong_guesses(self):
+        for _ in range(Gift.TRIES):
+            self.assertEqual(self.unlock("rossz").status_code, 400)
+        with self.assertLogs("merengo.gifts", "WARNING"):
+            locked = self.unlock(self.gift.password)
+        self.assertEqual((locked.status_code, locked.json()["code"]), (429, "too_many_tries"))
+        Gift.objects.update(first_wrong_at=timezone.now() - Gift.TRIES_PERIOD)
+        self.assertEqual(self.unlock(self.gift.password).status_code, 200)
+        self.assertEqual(self.unlock("rossz").status_code, 400)
+        self.gift.refresh_from_db()
+        self.assertEqual(self.gift.wrong_tries, 1)
+
+    def test_outlives_its_order(self):
+        self.order.delete()
+        self.assertEqual(self.unlock(self.gift.password).status_code, 200)

@@ -73,6 +73,18 @@ A számlaszám nélkül (`MERENGO_BANK_ACCOUNT`) nem lehet elfogadni. Továbbiak
 `MERENGO_BANK_NAME`. A számlázási adatok (`billing`), a fizetés módja (`payment`) és az azonnali kezdés
 kérése (`earlyStart`) az űrlappal érkeznek, de nem kötelezők. A számlát kézzel kell kiállítani.
 
+## Az ajándék jelszava
+
+Két hétköznapi szó és két számjegy, ékezet nélkül: `alma-csillag-47` (`passwords.py`). A kis- és nagybetű, az
+ékezet, a szóköz és a kötőjel beíráskor nem számít. Napi 30 hibás próba után aznapra zárol (`Gift.TRIES`).
+
+- `POST /crm-api/merengo/orders/<id>/password/`: a CRM kéri el; először létrehozza, `{"renew": true}` újat ad,
+  és a régi azonnal érvénytelen. Csak kifizetett rendeléshez. A rendelések listájában soha nincs benne.
+- `POST /api/merengo/gifts/<ajándék>/unlock/` (`password`): az ajándék oldala kérdezi, a saját szerveréről.
+  Válasz: `open`, `wrong_password` vagy `too_many_tries` (`retryAfter`: másodperc). A `since` új jelszónál változik.
+
+A `Gift` külön él a rendeléstől, mert az hamarabb törlődik; név nincs benne.
+
 ## A CRM-ben
 
 A CRM „Merengő” oldala az `addon:merengo:orders` gyűjteményből olvas (`crm/mappers.py`), és csak az

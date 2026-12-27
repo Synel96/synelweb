@@ -219,3 +219,38 @@ class OfferTests(MerengoTestCase):
         self.sign_in("szerk2")
         self.assertEqual(self.offer().status_code, 403)
         self.assertEqual(mail.outbox, [])
+
+
+class PasswordTests(MerengoTestCase):
+    def ask(self, **body):
+        return self.client.post(
+            f"/crm-api/merengo/orders/{self.order.pk}/password/",
+            body,
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+
+    def test_made_once_and_renewed_when_asked(self):
+        self.sign_in()
+        self.assertEqual(self.ask().status_code, 409)  # not paid yet
+        Order.objects.filter(pk=self.order.pk).update(status="paid")
+        first = self.ask().json()
+        self.assertEqual(self.ask().json(), first)
+        self.assertNotIn(first["password"], str(self.load()))
+        second = self.ask(renew=True).json()
+        self.assertEqual(second["gift"], first["gift"])
+        self.assertNotEqual(second["password"], first["password"])
+        url = f"/api/merengo/gifts/{first['gift']}/unlock/"
+        for answer, status in ((first, 400), (second, 200)):
+            sent = self.client.post(url, {"password": answer["password"]}, content_type="application/json")
+            self.assertEqual(sent.status_code, status)
+
+    def test_only_for_those_who_may_edit_orders(self):
+        Order.objects.filter(pk=self.order.pk).update(status="paid")
+        self.assertIn(
+            self.client.post(f"/crm-api/merengo/orders/{self.order.pk}/password/").status_code, (401, 403)
+        )
+        editor = get_user_model().objects.create_user("szerk3", password="titok-12345", is_staff=True)
+        CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
+        self.sign_in("szerk3")
+        self.assertEqual(self.ask().status_code, 403)

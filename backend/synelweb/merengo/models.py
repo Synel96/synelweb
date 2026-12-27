@@ -1,10 +1,13 @@
 import hashlib
 import secrets
 import uuid
+from datetime import timedelta
 
 from django.db import models
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
+
+from . import passwords
 
 
 def _hash(token):
@@ -212,6 +215,66 @@ class OrderFile(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class Gift(models.Model):
+    """The finished memory and the password that opens it.
+
+    Apart from the order, as that is forgotten sooner than the gift goes offline;
+    nothing here tells whose it is. The password is kept readable, so that we can
+    tell it again to a customer who has lost it.
+    """
+
+    class Result(models.TextChoices):
+        RIGHT = "right"
+        WRONG = "wrong"
+        LOCKED = "locked"
+
+    # Wrong guesses in a day, from everybody together
+    TRIES = 30
+    TRIES_PERIOD = timedelta(days=1)
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    order = models.OneToOneField(Order, on_delete=models.SET_NULL, null=True, blank=True, related_name="gift")
+    password = models.CharField("Jelszó", max_length=40)
+    changed_at = models.DateTimeField("Jelszó ideje")
+    wrong_tries = models.PositiveSmallIntegerField("Hibás próbálkozások", default=0)
+    first_wrong_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField("Létrehozva", auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Ajándék"
+        verbose_name_plural = "Ajándékok"
+
+    def __str__(self):
+        return str(self.public_id)
+
+    def renew(self):
+        """A new password; the old one stops working, and the guesses start again."""
+        self.password = passwords.generate()
+        self.changed_at = timezone.now()
+        self.wrong_tries, self.first_wrong_at = 0, None
+        self.save()
+
+    def locked_until(self):
+        """When the next guess is allowed, or None if it is allowed now."""
+        if self.wrong_tries < self.TRIES or self.first_wrong_at is None:
+            return None
+        end = self.first_wrong_at + self.TRIES_PERIOD
+        return end if end > timezone.now() else None
+
+    def try_password(self, typed):
+        if self.locked_until():
+            return self.Result.LOCKED
+        if constant_time_compare(passwords.plain(typed), passwords.plain(self.password)):
+            return self.Result.RIGHT
+        now = timezone.now()
+        if self.first_wrong_at is None or self.first_wrong_at + self.TRIES_PERIOD <= now:
+            self.wrong_tries, self.first_wrong_at = 0, now
+        self.wrong_tries += 1
+        self.save(update_fields=["wrong_tries", "first_wrong_at"])
+        return self.Result.WRONG
 
 
 class Withdrawal(models.Model):
