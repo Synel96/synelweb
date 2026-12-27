@@ -14,6 +14,7 @@ PRICES = {
     "2026-12": {"base": 12_500, "place": 2_500, "figure": 2_000, "scene": 5_000},
     # The same, but the pets are not in the package any more.
     "2027-01": {"base": 12_500, "place": 2_500, "figure": 2_000, "scene": 5_000},
+    "2027-01b": {"base": 15_000, "place": 2_500, "figure": 2_000, "scene": 5_000},
 }
 
 

@@ -270,6 +270,7 @@ class SubmitTests(OrderTestCase):
         order = Order(figures=figures, price=price_of("2027-01", "rozsakert", [], figures))
         self.assertEqual(order.price["lines"][1:], [{"name": "1 kisállat", "amount": 2_000}])
         self.assertEqual((order.price["total"], order.extras()), (14_500, ["1 kisállat"]))
+        self.assertEqual(price_of("2027-01b", "rozsakert", [], figures)["total"], 17_000)
         order.price = price_of("2026-12", "rozsakert", [], figures)
         self.assertEqual((order.price["total"], order.extras()), (12_500, []))
 

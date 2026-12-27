@@ -19,6 +19,7 @@ FIRST_PRICES = "2026-12"
 FIGURES_INCLUDED = {
     FIRST_PRICES: {"person": 2, "pet": 1},
     "2027-01": {"person": 2, "pet": 0},
+    "2027-01b": {"person": 2, "pet": 0},
 }
 
 
