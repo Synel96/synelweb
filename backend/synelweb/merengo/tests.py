@@ -271,6 +271,11 @@ class SubmitTests(OrderTestCase):
         self.assertEqual(order.price["lines"][1:], [{"name": "1 kisállat", "amount": 2_000}])
         self.assertEqual((order.price["total"], order.extras()), (14_500, ["1 kisállat"]))
         self.assertEqual(price_of("2027-01b", "rozsakert", [], figures)["total"], 17_000)
+        family = [{"kind": kind} for kind in ("person", "person", "person", "pet")]
+        self.assertEqual(
+            price_of("2027-01c", "rozsakert", [], family)["lines"][1:],
+            [{"name": "1 további személy", "amount": 3_500}, {"name": "1 kisállat", "amount": 2_000}],
+        )
         order.price = price_of("2026-12", "rozsakert", [], figures)
         self.assertEqual((order.price["total"], order.extras()), (12_500, []))
 

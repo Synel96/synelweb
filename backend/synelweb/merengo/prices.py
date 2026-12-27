@@ -11,10 +11,11 @@ from .models import FIGURES_INCLUDED, PLACES_INCLUDED, Order
 
 PRICES = {
     # scene: a main scene of their own, which costs at least this much more
-    "2026-12": {"base": 12_500, "place": 2_500, "figure": 2_000, "scene": 5_000},
+    "2026-12": {"base": 12_500, "place": 2_500, "person": 2_000, "pet": 2_000, "scene": 5_000},
     # The same, but the pets are not in the package any more.
-    "2027-01": {"base": 12_500, "place": 2_500, "figure": 2_000, "scene": 5_000},
-    "2027-01b": {"base": 15_000, "place": 2_500, "figure": 2_000, "scene": 5_000},
+    "2027-01": {"base": 12_500, "place": 2_500, "person": 2_000, "pet": 2_000, "scene": 5_000},
+    "2027-01b": {"base": 15_000, "place": 2_500, "person": 2_000, "pet": 2_000, "scene": 5_000},
+    "2027-01c": {"base": 15_000, "place": 2_500, "person": 3_500, "pet": 2_000, "scene": 5_000},
 }
 
 
@@ -34,7 +35,7 @@ def price_of(name, scene, places, figures):
         included = FIGURES_INCLUDED[name][kind]
         extra = sum(figure["kind"] == kind for figure in figures) - included
         if extra > 0:
-            lines.append({"name": f"{extra} további {label}" if included else f"{extra} {label}", "amount": extra * prices["figure"]})
+            lines.append({"name": f"{extra} további {label}" if included else f"{extra} {label}", "amount": extra * prices[kind]})
     return {
         "list": name,
         "lines": lines,
