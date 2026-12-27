@@ -50,6 +50,16 @@ class OfferSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=2_000, required=False, allow_blank=True, default="")
 
 
+class ExtensionSerializer(serializers.Serializer):
+    """Agreed on, and paid for if it costs anything, before it is recorded."""
+
+    years = serializers.IntegerField(min_value=1, max_value=10)
+    price = serializers.IntegerField(min_value=0, max_value=10_000_000)
+    note = serializers.CharField(max_length=2_000, required=False, allow_blank=True, default="")
+    # The end that the CRM showed, so that pressing twice does not extend it twice
+    until = serializers.DateTimeField()
+
+
 class SubmitSerializer(serializers.ModelSerializer):
     neededBy = serializers.DateField(source="needed_by", required=False, allow_null=True)
     sceneIdea = serializers.CharField(

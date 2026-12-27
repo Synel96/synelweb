@@ -141,7 +141,8 @@ def _update_deal(order, text):
     if not deal:
         return
     at = iso(timezone.now())
-    deal.data = {**deal.data, "value": order.final_price, "updatedAt": at}
+    value = deal.data.get("value") if order.final_price is None else order.final_price
+    deal.data = {**deal.data, "value": value, "updatedAt": at}
     deal.save()
     _record(
         "activities",

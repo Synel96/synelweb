@@ -563,6 +563,25 @@ class CleanupTests(OrderTestCase):
             self.assertIn(order.number, text)
         self.assertIn("Te &amp; én", letter.alternatives[0][0])
 
+    def test_an_extended_one_is_kept_and_warned_of_again(self):
+        ago = timezone.now() - timedelta(days=750)
+        order = self.order("delivered", 760, finished_at=ago, files_deleted_at=ago)
+        Order.objects.update(expiry_warned_at=timezone.now() - timedelta(days=60))
+        order.refresh_from_db()
+        order.extend(1)
+        order.save()
+        # Its end has passed already, so the year starts today.
+        self.assertIn((order.online_until() - timezone.now()).days, (364, 365))
+        self.assertEqual((expiry.warn(), cleanup.clean()), (0, 0))
+        Order.objects.update(extended_until=timezone.now() + timedelta(days=44))
+        with mock.patch("merengo.emails._send", return_value=True), mock.patch("crm.push.send"):
+            self.assertEqual(expiry.warn(), 1)
+        self.assertEqual(cleanup.clean(), 0)
+        Order.objects.update(
+            extended_until=timezone.now() - timedelta(days=1), expiry_warned_at=timezone.now() - timedelta(days=46)
+        )
+        self.assertEqual(cleanup.clean(), 1)
+
     def test_two_years_from_a_leap_day(self):
         leap = timezone.now().replace(year=2028, month=2, day=29)
         self.assertEqual((years_after(leap, 2).month, years_after(leap, 2).day), (3, 1))

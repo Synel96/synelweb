@@ -43,7 +43,7 @@ class OrderAdmin(admin.ModelAdmin):
         ("Az emlék", {"fields": ("places_list", "figures_list", "letter", "card", "files_list")}),
         (
             "Adatkezelés",
-            {"fields": ("consent", "reference", "submitted_at", "finished_at", "files_deleted_at", "expiry_warned_at")},
+            {"fields": ("consent", "reference", "submitted_at", "finished_at", "files_deleted_at", "extended_until", "expiry_warned_at")},
         ),
     )
 

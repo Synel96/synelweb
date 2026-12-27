@@ -1,19 +1,20 @@
 """Tells the customers in time that their memory is about to go offline.
 
 The terms on merengo.eu promise a letter at least 30 days before the two years are
-over. It goes out 45 days before, so a mailbox that is down for days does no harm.
+over; the same goes for an extension. It goes out 45 days before, so a mailbox that is down for days does no harm.
 """
 
 import logging
 from datetime import timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from crm import push
 
 from . import emails
-from .models import ONLINE_YEARS, Order, years_after
+from .models import ONLINE_YEARS, Order
 from .notifications import crm_path
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,10 @@ def warn():
     # Those who may be due, roughly; the exact day is worked out for each.
     about = timezone.now() - timedelta(days=ONLINE_YEARS * 365) + WARN_BEFORE
     due = Order.objects.filter(
-        status=Order.Status.DELIVERED, expiry_warned_at=None, finished_at__lt=about
+        Q(extended_until=None) | Q(extended_until__lte=timezone.now() + WARN_BEFORE),
+        status=Order.Status.DELIVERED,
+        expiry_warned_at=None,
+        finished_at__lt=about,
     ).values_list("pk", flat=True)
     return sum(_warn(pk) for pk in list(due))
 
@@ -37,7 +41,7 @@ def _warn(pk):
     now = timezone.now()
     if order is None or order.status != Order.Status.DELIVERED:
         return False
-    if years_after(order.finished_at, ONLINE_YEARS) - WARN_BEFORE > now:
+    if order.online_until() - WARN_BEFORE > now:
         return False
     order.expiry_warned_at = now
     try:

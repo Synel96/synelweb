@@ -160,7 +160,9 @@ class Order(models.Model):
     submitted_at = models.DateTimeField("Beérkezett", null=True, blank=True)
     finished_at = models.DateTimeField("Lezárva", null=True, blank=True)
     files_deleted_at = models.DateTimeField("Fájlok törölve", null=True, blank=True)
-    # The letter saying that the two years are nearly over (see expiry.py)
+    # Later than the two years, if they asked for more; and the letter saying that
+    # the end is near (see expiry.py)
+    extended_until = models.DateTimeField("Meghosszabbítva eddig", null=True, blank=True)
     expiry_warned_at = models.DateTimeField("Lejárati levél elküldve", null=True, blank=True)
 
     class Meta:
@@ -206,13 +208,22 @@ class Order(models.Model):
     def online_until(self):
         """Until when the finished memory has to be there; None if it is not handed over.
 
-        Two years, but never less than 30 days after the letter about it: that is
-        what the terms on merengo.eu promise.
+        Two years or what it was extended to, but never less than 30 days after the
+        letter about the end: that is what the terms on merengo.eu promise.
         """
         if self.status != self.Status.DELIVERED or self.finished_at is None:
             return None
-        end = years_after(self.finished_at, ONLINE_YEARS)
-        return max(end, self.expiry_warned_at + NOTICE) if self.expiry_warned_at else end
+        ends = [years_after(self.finished_at, ONLINE_YEARS)]
+        if self.extended_until:
+            ends.append(self.extended_until)
+        if self.expiry_warned_at:
+            ends.append(self.expiry_warned_at + NOTICE)
+        return max(ends)
+
+    def extend(self, years):
+        """From its end, or from today if that has passed. There will be a new letter before the new end."""
+        self.extended_until = years_after(max(self.online_until(), timezone.now()), years)
+        self.expiry_warned_at = None
 
     def save(self, *args, **kwargs):
         # The files are deleted a while after this (see cleanup.py).

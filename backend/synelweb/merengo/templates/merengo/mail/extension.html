@@ -1,0 +1,11 @@
+{% extends "merengo/mail/base.html" %}
+{% block preview %}Az új lejárat: {{ until }}{% endblock %}
+{% block content %}
+                <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">Tovább él az emléked</h1>
+                <p style="margin:0 0 16px;">Szia, {{ order.name }}!</p>
+                <p style="margin:0 0 16px;">Meghosszabbítottuk az emléked ({{ order.number }}). Az új lejárat:</p>
+                <p style="margin:0 0 16px;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:1.3;color:#102a4c;">{{ until }}</p>{% if note %}
+                <p style="margin:0 0 16px;">{{ note|linebreaksbr }}</p>{% endif %}
+                <p style="margin:0 0 16px;">A webcím, a <span style="white-space:nowrap;">QR-kód</span> és a jelszó ugyanaz marad, nincs teendőd. A lejárat előtt újra írunk.</p>
+                <p style="margin:20px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:20px;">Merengő</p>
+{% endblock %}

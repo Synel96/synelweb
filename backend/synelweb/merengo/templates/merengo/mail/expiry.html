@@ -3,11 +3,11 @@
 {% block content %}
                 <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">Hamarosan lejár az emléked</h1>
                 <p style="margin:0 0 16px;">Szia, {{ order.name }}!</p>
-                <p style="margin:0 0 16px;">Lassan két éve, hogy átadtuk az emléked ({{ order.number }}). A saját webcímén eddig érhető el biztosan:</p>
+                <p style="margin:0 0 16px;">Az emléked ({{ order.number }}) a saját webcímén eddig érhető el biztosan:</p>
                 <p style="margin:0 0 16px;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:1.3;color:#102a4c;">{{ until }}</p>
                 <p style="margin:0;">Utána az emlék és a hozzá vezető <span style="white-space:nowrap;">QR-kód</span> már nem feltétlenül nyílik meg.</p>
                 <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">Szeretnéd megtartani?</h2>
-                <p style="margin:0 0 16px;">Írj nekünk a lejárat előtt a rendelésszámoddal, és megbeszéljük, hogyan maradhat elérhető: <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
+                <p style="margin:0 0 16px;">Írj nekünk a lejárat előtt a rendelésszámoddal, és meghosszabbítjuk. A díját előre megírjuk: <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
                 <p style="margin:0 0 16px;">Ha nem szeretnéd, nincs teendőd. A lejárat után a rendelésedet az adataiddal együtt töröljük, csak a számlát őrizzük meg, ameddig a jogszabály előírja.</p>
                 <p style="margin:20px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:20px;">Merengő</p>
 {% endblock %}

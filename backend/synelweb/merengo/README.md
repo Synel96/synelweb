@@ -103,6 +103,10 @@ nappal a napi futás (`clean_merengo_files`) levelet küld a vevőnek, nekünk p
 levél nem megy el, másnap újra próbálja, és erről is szól. A levél után legalább 30 napig semmi sem törlődik,
 ahogy az ÁSZF ígéri. Az emlék oldalát nem ez kapcsolja le, azt kézzel kell.
 
+Hosszabbítás: `POST /crm-api/merengo/orders/<id>/extension/` (`years`, `price`, `note`, `until`: a CRM-ben látott
+lejárat, hogy két gombnyomás ne hosszabbítson kétszer). A megbeszélt díj beérkezése után kell megnyomni; az évek a
+mostani lejárattól számítanak, a vevő levelet kap az új dátumról, és az új lejárat előtt megint szólunk neki.
+
 ## A CRM-ben
 
 A CRM „Merengő” oldala az `addon:merengo:orders` gyűjteményből olvas (`crm/mappers.py`), és csak az

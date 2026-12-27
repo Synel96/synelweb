@@ -6,8 +6,8 @@ from django.core import mail
 from django.test import override_settings
 from django.utils import timezone
 
-from merengo.emails import BUDAPEST
-from merengo.models import Order, OrderFile
+from merengo.emails import BUDAPEST, day
+from merengo.models import Order, OrderFile, years_after
 from payments.models import Payment
 from payments.tests import SETTINGS as PAYMENT_SETTINGS
 from payments.tests import StripeMixin
@@ -240,6 +240,61 @@ class OfferTests(MerengoTestCase):
         self.assertEqual(self.offer().status_code, 403)
         self.assertEqual(self.act("invoice", sent=True).status_code, 403)
         self.assertEqual(mail.outbox, [])
+
+
+@override_settings(**MAIL)
+class ExtensionTests(MerengoTestCase):
+    def extend(self, **changes):
+        [record] = self.load()[COLLECTION]
+        return self.client.post(
+            f"/crm-api/merengo/orders/{self.order.pk}/extension/",
+            {"years": 1, "price": 3000, "note": "Örülünk!", "until": record["onlineUntil"], **changes},
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+
+    def deliver(self):
+        self.order.status, self.order.email = "delivered", "teszt@pelda.hu"
+        self.order.save()
+
+    def test_extended_with_a_letter(self):
+        self.sign_in()
+        self.assertEqual(self.extend(until=timezone.now().isoformat()).status_code, 409)  # not delivered yet
+        self.deliver()
+        Order.objects.update(expiry_warned_at=timezone.now())
+        before = self.order.online_until()
+        shown = self.load()[COLLECTION][0]["onlineUntil"]
+        self.assertEqual(self.extend().json(), {"sent": True})
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.online_until(), years_after(before, 1))
+        self.assertIsNone(self.order.expiry_warned_at)
+        self.assertEqual(self.extend(until=shown).status_code, 409)  # pressed twice
+        [letter] = mail.outbox
+        self.assertEqual(letter.to, ["teszt@pelda.hu"])
+        for text in (letter.body, letter.alternatives[0][0]):
+            self.assertIn(day(self.order.online_until().astimezone(BUDAPEST)), text)
+            self.assertIn("Örülünk!", text)
+
+    def test_extended_even_if_the_letter_fails(self):
+        self.sign_in()
+        self.deliver()
+        with mock.patch("merengo.emails._send", side_effect=OSError), self.assertLogs("merengo.offers", "ERROR"):
+            self.assertEqual(self.extend().json(), {"sent": False})
+        self.order.refresh_from_db()
+        self.assertIsNotNone(self.order.extended_until)
+        for wrong in ({"years": 0}, {"price": -1}, {"until": None}):
+            self.assertEqual(self.extend(**wrong).status_code, 400)
+
+    def test_only_for_those_who_may_edit_orders(self):
+        self.deliver()
+        editor = get_user_model().objects.create_user("szerk4", password="titok-12345", is_staff=True)
+        CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
+        self.sign_in("szerk4")
+        response = self.client.post(
+            f"/crm-api/merengo/orders/{self.order.pk}/extension/",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+        self.assertEqual(response.status_code, 403)
 
 
 class PasswordTests(MerengoTestCase):

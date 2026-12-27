@@ -193,6 +193,11 @@ def send_expiry(order):
     return _send("expiry", f"Hamarosan lejár az emléked ({order.number})", order.email, context)
 
 
+def send_extension(order, note=""):
+    context = {"order": order, "note": note, "until": day(order.online_until().astimezone(BUDAPEST))}
+    return _send("extension", f"Meghosszabbítottuk az emléked ({order.number})", order.email, context)
+
+
 def send_receipt(withdrawal):
     context = {"withdrawal": withdrawal, "at": moment(withdrawal.created_at)}
     sent = _send("withdrawal", "Megkaptuk az elállásodat", withdrawal.email, context)

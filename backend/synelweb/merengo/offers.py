@@ -5,6 +5,7 @@
 2. paid: once the money is here. Confirms the contract, together with the terms.
    Paid by card, this happens by itself (see card.py).
 3. invoice: noted once we have sent the invoice, which is made elsewhere.
+4. extension: a delivered memory stays online for longer than its two years.
 """
 
 import logging
@@ -27,7 +28,7 @@ from .crm import COLLECTION
 from .models import Order
 from .notifications import update_deal
 from .prices import forints
-from .serializers import OfferSerializer
+from .serializers import ExtensionSerializer, OfferSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -141,4 +142,32 @@ class InvoiceView(OrderActionView):
             order.invoiced_at = timezone.now() if sent else None
             order.save(update_fields=["invoiced_at"])
         update_deal(order, f"Számla elküldve ({order.number})." if sent else f"A számla mégsem ment el ({order.number}).")
+        return Response({"sent": sent})
+
+
+class ExtensionView(OrderActionView):
+    def post(self, request, pk):
+        """It is extended even if the letter about it fails; `sent` tells which."""
+        serializer = ExtensionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            order = self.order(pk)
+            if order.online_until() is None:
+                return refused("Csak átadott emléket lehet meghosszabbítani.")
+            if abs(order.online_until() - data["until"]).total_seconds() >= 1:
+                return refused("Közben megváltozott a lejárat. Frissítsd az oldalt, és nézd meg az új dátumot!")
+            order.extend(data["years"])
+            order.save(update_fields=["extended_until", "expiry_warned_at"])
+        try:
+            sent = emails.send_extension(order, data["note"])
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not write about the extension of Merengő order %s", order.pk)
+            sent = False
+        until = emails.day(order.online_until().astimezone(emails.BUDAPEST))
+        update_deal(
+            order,
+            f"Meghosszabbítva ({order.number}): {data['years']} év, {forints(data['price'])}. Új lejárat: {until} "
+            + ("A levél elment." if sent else "A levelet NEM sikerült elküldeni."),
+        )
         return Response({"sent": sent})
