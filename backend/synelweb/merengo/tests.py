@@ -509,7 +509,7 @@ class CleanupTests(OrderTestCase):
         prefixes = {call.args[0] for call in self.delete_resources_by_prefix.call_args_list}
         self.assertEqual(prefixes, {storage.folder(o) for o in (old, cancelled, abandoned)})
         types = {call.kwargs["resource_type"] for call in self.delete_resources_by_prefix.call_args_list}
-        self.assertEqual(types, {"image", "video"})
+        self.assertEqual(types, {"image", "video", "raw"})
         self.assertEqual(cleanup.clean(), 0)
 
     def test_a_delivered_order_is_kept_for_two_years(self):
@@ -667,7 +667,7 @@ class AdminTests(OrderTestCase):
         url = reverse("admin:merengo_order_delete", args=[self.item.pk])
         self.client.post(url, {"post": "yes"}, secure=True)
         self.assertFalse(Order.objects.exists())
-        self.assertEqual(self.delete_resources_by_prefix.call_count, 2)
+        self.assertEqual(self.delete_resources_by_prefix.call_count, 3)
 
 
 @override_settings(EMAIL_HOST="smtp.example", QUOTE_NOTIFY_EMAIL="en@pelda.hu")
@@ -908,7 +908,13 @@ class GiftTests(APITestCase):
     def test_what_it_shows_is_kept_as_long_as_it_is_online(self):
         ago = timezone.now() - timedelta(days=31)
         Order.objects.update(status="delivered", submitted_at=ago, finished_at=ago)
-        listed = {"image": ["m/a", "m/hely", "m/arva"], "video": ["m/dal"]}
+        for name in ("anna", "felbe"):
+            self.gift.made.create(name=name, cloud_id=f"m/{name}.glb", ready=name == "anna")
+        listed = {
+            "image": ["m/a", "m/hely", "m/arva"],
+            "video": ["m/dal"],
+            "raw": ["m/anna.glb", "m/felbe.glb"],
+        }
         with (
             mock.patch("cloudinary.api.resources") as resources,
             mock.patch("cloudinary.uploader.destroy") as destroy,
@@ -918,7 +924,7 @@ class GiftTests(APITestCase):
                 "resources": [{"public_id": name} for name in listed[resource_type]]
             }
             self.assertEqual((cleanup.clean(), cleanup.clean()), (1, 0))
-            self.assertEqual({call.args[0] for call in destroy.call_args_list}, {"m/hely", "m/arva"})
+            self.assertEqual({call.args[0] for call in destroy.call_args_list}, {"m/hely", "m/arva", "m/felbe.glb"})
             delete_all.assert_not_called()
             self.assertEqual(self.unlock(self.gift.password).status_code, 200)
             self.assertEqual({file.name for file in self.order.files.all()}, {"a", "dal"})

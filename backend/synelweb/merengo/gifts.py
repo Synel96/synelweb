@@ -4,6 +4,9 @@ For the CRM, once the order is paid for:
 GET  /crm-api/merengo/orders/<id>/gift/       its content, at first put together from the order
 POST /crm-api/merengo/orders/<id>/gift/       saves it
 GET  /crm-api/merengo/orders/<id>/card/       its QR code card
+POST /crm-api/merengo/orders/<id>/gift/files/ a signature to upload a 3D file made for it: {name, size}
+POST /crm-api/merengo/orders/<id>/gift/files/<n>/   it is up; it takes the place of the old one of that name
+DELETE  the same                              removes it
 POST /crm-api/merengo/orders/<id>/password/   the password; {"renew": true} makes a new one
 POST /crm-api/merengo/orders/<id>/deliver/    sends it all to the customer
 
@@ -12,6 +15,8 @@ POST /api/merengo/gifts/<slug>/unlock/        the content for {"password"}, or f
 """
 
 import logging
+import re
+import secrets
 from datetime import timedelta
 
 from django.core import signing
@@ -23,11 +28,11 @@ from rest_framework.response import Response
 
 from . import cards, emails, storage
 from .crm import FileView
-from .models import Gift, Order, OrderFile
+from .models import Gift, GiftFile, Order, OrderFile
 from .notifications import update_deal
 from .offers import OrderActionView, refused
 from .serializers import MAX_NAMES, MAX_POLAROIDS, GiftSerializer
-from .views import PublicView, Refused
+from .views import PublicView, Refused, remove
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +40,11 @@ logger = logging.getLogger(__name__)
 WITH_GIFT = (Order.Status.PAID, Order.Status.IN_PROGRESS, Order.Status.DELIVERED)
 # The scenes that spell names (FlowerWagon.tsx, Fireside.tsx on merengo.eu)
 WITH_NAMES = ("nevnap", "kandallo")
+# As the scene built for the order calls them
+MADE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+MADE_FILES = 20
+# The most that Cloudinary takes of such a file in our plan
+MADE_BYTES = 10 * 1024 * 1024
 SALT = "merengo-gift"
 # How long a device that has opened it need not ask for the password again.
 REMEMBERED = timedelta(days=30)
@@ -103,6 +113,7 @@ def opened(gift):
         ],
         "letter": content["letter"],
         "names": content["names"],
+        "files": {name: storage.made_link(file) for name, file in gift.models().items()},
     }
 
 
@@ -150,8 +161,57 @@ class GiftView(OrderActionView):
                 "saved": bool(gift.content),
                 "missing": missing(gift.content),
                 "sentAt": gift.sent_at,
+                "files": [
+                    {"id": file.pk, "name": name, "size": file.size} for name, file in gift.models().items()
+                ],
             }
         )
+
+
+class MadeFilesView(OrderActionView):
+    @transaction.atomic
+    def post(self, request, pk):
+        order = self.order(pk)
+        if order.status not in WITH_GIFT:
+            return refused("Ajándék csak kifizetett rendeléshez készül.")
+        data = request.data if isinstance(request.data, dict) else {}
+        name, size = data.get("name"), data.get("size")
+        if not isinstance(name, str) or not MADE_NAME.fullmatch(name):
+            return refused("A fájl nevében csak kisbetű (ékezet nélkül), szám és kötőjel lehet.", 400)
+        if not isinstance(size, int) or not 0 < size <= MADE_BYTES:
+            return refused("Egy 3D fájl legfeljebb 10 MB lehet.", 400)
+        gift = gift_of(order)
+        if name not in gift.models() and len(gift.models()) >= MADE_FILES:
+            return refused(f"Egy ajándékhoz legfeljebb {MADE_FILES} 3D fájl tartozhat.")
+        # Raw files keep their extension in their id.
+        cloud_id = f"{storage.folder(order)}{secrets.token_hex(12)}.glb"
+        file = GiftFile.objects.create(gift=gift, name=name, cloud_id=cloud_id)
+        return Response({"id": file.pk, "upload": storage.sign_upload(file)}, status=201)
+
+
+class MadeFileView(OrderActionView):
+    def file(self, pk, number):
+        return get_object_or_404(GiftFile, pk=number, gift__order=self.order(pk))
+
+    @transaction.atomic
+    def post(self, request, pk, number):
+        file = self.file(pk, number)
+        size = storage.arrived(file)
+        if size is None:
+            return refused("A fájl nem érkezett meg. Próbáld újra!")
+        if size > MADE_BYTES:
+            remove(file)
+            return refused("Egy 3D fájl legfeljebb 10 MB lehet.", 400)
+        for old in file.gift.made.filter(name=file.name).exclude(pk=file.pk):
+            remove(old)
+        file.size, file.ready = size, True
+        file.save(update_fields=["size", "ready"])
+        return Response({"id": file.pk, "name": file.name, "size": file.size})
+
+    @transaction.atomic
+    def delete(self, request, pk, number):
+        remove(self.file(pk, number))
+        return Response(status=204)
 
 
 class CardView(FileView):

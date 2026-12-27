@@ -317,6 +317,10 @@ class Gift(models.Model):
         photos = {photo["file"] for photo in self.content["photos"]}
         return photos | set(self.order.files.filter(kind=OrderFile.Kind.AUDIO).values_list("pk", flat=True))
 
+    def models(self):
+        """The 3D files made for it that have arrived, by name."""
+        return {file.name: file for file in self.made.filter(ready=True)}
+
     def renew(self):
         """A new password; the old one stops working, and the guesses start again."""
         self.password = passwords.generate()
@@ -342,6 +346,33 @@ class Gift(models.Model):
         self.wrong_tries += 1
         self.save(update_fields=["wrong_tries", "first_wrong_at"])
         return self.Result.WRONG
+
+
+class GiftFile(models.Model):
+    """A 3D file made for one gift, such as the figure of a person. Uploaded in the CRM.
+
+    It stays out of the public code of merengo.eu, and is given out for the password only.
+    """
+
+    # How storage.py treats it
+    kind = "made"
+
+    gift = models.ForeignKey(Gift, on_delete=models.CASCADE, related_name="made")
+    # What the scene built for the order calls it: the name of the file without .glb
+    name = models.CharField("Név", max_length=40)
+    cloud_id = models.CharField(max_length=200, unique=True, editable=False)
+    size = models.PositiveBigIntegerField("Méret", default=0)
+    # Once it has really arrived
+    ready = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        verbose_name = "3D fájl"
+        verbose_name_plural = "3D fájlok"
+
+    def __str__(self):
+        return self.name
 
 
 class Withdrawal(models.Model):

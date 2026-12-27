@@ -8,6 +8,7 @@ open only through a short-lived link made here.
 import time
 
 import cloudinary.api
+import cloudinary.exceptions
 import cloudinary.uploader
 import requests
 from cloudinary.utils import api_sign_request, cloudinary_url, private_download_url
@@ -18,7 +19,7 @@ FOLDER = "merengo"
 TYPE = "authenticated"
 LINK_SECONDS = 600
 # Cloudinary keeps sound among the videos.
-RESOURCE_TYPES = {"memory": "image", "place": "image", "model": "image", "audio": "video"}
+RESOURCE_TYPES = {"memory": "image", "place": "image", "model": "image", "audio": "video", "made": "raw"}
 IMAGE_FORMATS = "jpg,jpeg,png,webp,avif,heic,heif"
 FORMATS = {
     "memory": IMAGE_FORMATS,
@@ -47,11 +48,12 @@ def sign_upload(file):
     params = {
         "public_id": file.cloud_id,
         "type": TYPE,
-        "allowed_formats": FORMATS[file.kind],
         # A signature cannot be used again to swap the file for another.
         "overwrite": "false",
         "timestamp": str(int(time.time())),
     }
+    if file.kind in FORMATS:
+        params["allowed_formats"] = FORMATS[file.kind]
     return {
         "url": f"https://api.cloudinary.com/v1_1/{account['cloud_name']}/{RESOURCE_TYPES[file.kind]}/upload",
         "fields": {
@@ -75,6 +77,17 @@ def uploaded(order):
                 "bytes": item.get("bytes") or 0,
             }
     return found
+
+
+def arrived(file):
+    """The size of an uploaded file, or None if it is not there."""
+    try:
+        found = cloudinary.api.resource(
+            file.cloud_id, resource_type=RESOURCE_TYPES[file.kind], type=TYPE, **_account()
+        )
+    except cloudinary.exceptions.NotFound:
+        return None
+    return found.get("bytes") or 0
 
 
 def delete_file(file):
@@ -129,6 +142,20 @@ def view_link(file):
         cloud_name=_account()["cloud_name"],
         api_secret=_account()["api_secret"],
         **size,
+    )
+    return url
+
+
+def made_link(file):
+    """The 3D file as it is; does not expire either, so it is for the same people only."""
+    url, _ = cloudinary_url(
+        file.cloud_id,
+        resource_type=RESOURCE_TYPES[file.kind],
+        type=TYPE,
+        sign_url=True,
+        secure=True,
+        cloud_name=_account()["cloud_name"],
+        api_secret=_account()["api_secret"],
     )
     return url
 

@@ -17,7 +17,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import storage
-from .models import Order, Withdrawal
+from .models import GiftFile, Order, Withdrawal
 
 logger = logging.getLogger(__name__)
 
@@ -25,14 +25,16 @@ WITHDRAWAL_DAYS = 5 * 365
 
 
 def delete_files(order):
-    gift = getattr(order, "gift", None)
-    kept = order.files.filter(pk__in=gift.files() if gift and order.status == Order.Status.DELIVERED else [])
-    if kept:
-        storage.delete_others(order, [file.cloud_id for file in kept])
+    gift = getattr(order, "gift", None) if order.status == Order.Status.DELIVERED else None
+    kept = order.files.filter(pk__in=gift.files() if gift else [])
+    made = list(gift.models().values()) if gift else []
+    if kept or made:
+        storage.delete_others(order, [file.cloud_id for file in [*kept, *made]])
         order.files.exclude(pk__in=[file.pk for file in kept]).delete()
     else:
         storage.delete_all(order)
         order.files.all().delete()
+        GiftFile.objects.filter(gift__order=order).delete()
     order.files_deleted_at = timezone.now()
     order.save(update_fields=["files_deleted_at"])
 
@@ -64,7 +66,7 @@ def clean():
     old.delete()
     for order in Order.objects.filter(Q(pk__in=expired) | Q(pk__in=cancelled)):
         try:
-            if order.files.exists():
+            if order.files.exists() or GiftFile.objects.filter(gift__order=order).exists():
                 storage.delete_all(order)
             order.delete()
             cleaned += 1

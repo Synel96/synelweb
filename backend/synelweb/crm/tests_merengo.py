@@ -417,6 +417,57 @@ class GiftTests(MerengoTestCase):
         self.order.refresh_from_db()
         self.assertEqual((len(mail.outbox), self.order.finished_at), (2, begun))
 
+    def upload(self, name="anna", size=1000, arrived=900):
+        made = self.act("gift/files", {"name": name, "size": size})
+        self.assertEqual(made.status_code, 201, made.content)
+        with mock.patch("merengo.storage.arrived", return_value=arrived):
+            return made.json(), self.act(f"gift/files/{made.json()['id']}")
+
+    @override_settings(CLOUDINARY_URL="cloudinary://key:secret@test-cloud")
+    def test_3d_files_only_for_the_password(self):
+        first, done = self.upload()
+        self.assertEqual(done.json(), {"id": first["id"], "name": "anna", "size": 900})
+        self.assertIn("/raw/upload", first["upload"]["url"])
+        self.assertEqual(first["upload"]["fields"]["type"], "authenticated")
+        self.assertNotIn("allowed_formats", first["upload"]["fields"])
+
+        # Of the same name: the new one takes its place, once it is there.
+        with mock.patch("merengo.storage.delete_file") as delete:
+            second, _ = self.upload(arrived=None)
+            delete.assert_not_called()
+            self.assertEqual([f["id"] for f in self.client.get(self.path_to("gift")).json()["files"]], [first["id"]])
+            third, _ = self.upload(arrived=800)
+            self.assertEqual(delete.call_count, 2)
+        self.act("gift", self.ready())
+        gift = self.client.get(self.path_to("gift")).json()
+        self.assertEqual(gift["files"], [{"id": third["id"], "name": "anna", "size": 800}])
+
+        self.order.refresh_from_db()
+        unlock = f"/api/merengo/gifts/{self.order.gift.slug}/unlock/"
+        wrong = self.client.post(unlock, {"password": "rossz"}, content_type="application/json")
+        self.assertNotIn("files", wrong.json())
+        right = self.client.post(unlock, {"password": self.order.gift.password}, content_type="application/json")
+        self.assertRegex(right.json()["files"]["anna"], r"^https://res.cloudinary.com/.*/raw/authenticated/s--.*\.glb$")
+
+        with mock.patch("merengo.storage.delete_file"):
+            gone = self.client.delete(
+                self.path_to(f"gift/files/{third['id']}"),
+                HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+            )
+        self.assertEqual(gone.status_code, 204)
+        self.assertEqual(self.client.get(self.path_to("gift")).json()["files"], [])
+
+    @override_settings(CLOUDINARY_URL="cloudinary://key:secret@test-cloud")
+    def test_3d_files_refused(self):
+        for wrong in ({"name": "Anna.glb", "size": 5}, {"name": "../a", "size": 5}, {"name": "a", "size": 11 << 20}, {}):
+            self.assertEqual(self.act("gift/files", wrong).status_code, 400, wrong)
+        with mock.patch("merengo.storage.delete_file"):
+            self.assertEqual(self.upload(arrived=11 << 20)[1].status_code, 400)
+        mine, _ = self.upload()
+        other = Order.objects.create(status="paid", name="Más", email="mas@pelda.hu")
+        self.order = other
+        self.assertEqual(self.act(f"gift/files/{mine['id']}").status_code, 404)
+
     def test_card(self):
         self.client.get(self.path_to("gift"))
         card = self.client.get(self.path_to("card"), HTTP_ACCEPT="image/avif,image/webp")

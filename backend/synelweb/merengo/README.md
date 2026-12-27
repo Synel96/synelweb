@@ -38,6 +38,9 @@ Egyetlen oldal nyitja meg mindet: `merengo.eu/ajandek/<slug>`; a tartalmat csak 
   `letter`), először a rendelésből kitöltve. A `scene` és a helyszínek `place` mezője a merengo.eu 3D
   jeleneteinek neve (`src/memory/themes.ts`, illetve a `PLACES` a `src/memory/content.ts`-ben): kész vagy ehhez a
   rendeléshez épített.
+- `POST .../gift/files/` (`name`, `size`), feltöltés, majd `POST .../gift/files/<n>/`: a rendeléshez készített 3D
+  fájl (`.glb`, legfeljebb 10 MB), például egy ember alakja. Nem kerül a weboldal kódjába: csak a jelszóra adjuk ki,
+  a nevével (`files`). Azonos néven feltöltve lecseréli a régit. `DELETE`: törli.
 - `GET .../card/`: a QR-kártya (`cards.py`). A sablonjait a merengo repó `scripts/qr-card.mjs templates <mappa>`
   parancsa rajzolja, a kódot a szerver írja bele.
 - `POST .../deliver/` (`note`): levél a vevőnek a címmel, a jelszóval és a kártyával (PNG és nyomtatható PDF).
