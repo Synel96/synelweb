@@ -560,6 +560,7 @@ class CleanupTests(OrderTestCase):
         letter = next(letter for letter in mail.outbox if letter.to == ["teszt@pelda.hu"])
         for text in (letter.body, letter.alternatives[0][0]):
             self.assertIn(day(years_after(ago, 2).astimezone(BUDAPEST)), text)
+            self.assertIn("2\u00a0500 Ft", text)
             self.assertIn(order.number, text)
         self.assertIn("Te &amp; én", letter.alternatives[0][0])
 

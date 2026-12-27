@@ -7,7 +7,9 @@ Hamarosan lejár az emléked ({{ order.number }}). A saját webcímén eddig ér
 Utána az emlék és a hozzá vezető QR-kód már nem feltétlenül nyílik meg.
 
 SZERETNÉD MEGTARTANI?
-Írj nekünk a lejárat előtt a rendelésszámoddal, és meghosszabbítjuk. A díját előre megírjuk: {{ reply_to }}
+Évente {{ fee }}-ért meghosszabbítjuk. Írj a lejárat előtt a rendelésszámoddal, és hogy hány évre kéred: {{ reply_to }}
+
+Ezt sajnos nem tudjuk ingyen adni: a saját webcím, a tárhely és az, hogy az emléked az új telefonokon is működjön, minden évben költséggel és munkával jár.
 
 Ha nem szeretnéd, nincs teendőd. A lejárat után a rendelésedet az adataiddal együtt töröljük, csak a számlát őrizzük meg, ameddig a jogszabály előírja.
 

@@ -18,6 +18,9 @@ PRICES = {
     "2027-01c": {"base": 15_000, "place": 2_500, "person": 3_500, "pet": 2_000, "scene": 5_000},
 }
 
+# Each year online after the first two; merengo.eu and the CRM say the same.
+EXTENSION_PER_YEAR = 2_500
+
 
 def forints(amount):
     return f"{amount:,} Ft".replace(",", "\u00a0")

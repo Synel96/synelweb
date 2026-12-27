@@ -13,7 +13,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 from .models import Order
-from .prices import forints, price_text
+from .prices import EXTENSION_PER_YEAR, forints, price_text
 
 BUDAPEST = ZoneInfo("Europe/Budapest")
 # How long an offer stands; the terms on merengo.eu say the same.
@@ -189,7 +189,11 @@ def send_paid(order):
 
 def send_expiry(order):
     """The two years are nearly over; `online_until` is worked out as if it had been sent now."""
-    context = {"order": order, "until": day(order.online_until().astimezone(BUDAPEST))}
+    context = {
+        "order": order,
+        "until": day(order.online_until().astimezone(BUDAPEST)),
+        "fee": forints(EXTENSION_PER_YEAR),
+    }
     return _send("expiry", f"Hamarosan lejár az emléked ({order.number})", order.email, context)
 
 
