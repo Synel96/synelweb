@@ -1,7 +1,9 @@
 """Deletes the customers' files once they are not needed any more.
 
-- finished orders (delivered or cancelled): the files after MERENGO_KEEP_DAYS,
-  the order with its texts after MERENGO_FORGET_DAYS
+- finished orders (delivered or cancelled): the files after MERENGO_KEEP_DAYS
+- a delivered order with its texts: when its two years online are over, but never
+  before the customer was told (see expiry.py)
+- a cancelled one: after MERENGO_FORGET_DAYS
 - drafts that were never sent in: everything, a day after they expire
 - withdrawals: after five years, when no claim can be made any more
 """
@@ -10,6 +12,7 @@ import logging
 from datetime import timedelta
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 
 from . import storage
@@ -41,10 +44,15 @@ def clean():
         submitted_at=None,
         created_at__lt=now - timedelta(days=settings.MERENGO_DRAFT_DAYS + 1),
     )
-    forgotten = Order.objects.filter(
-        status__in=Order.FINISHED,
+    cancelled = Order.objects.filter(
+        status=Order.Status.CANCELLED,
         finished_at__lt=now - timedelta(days=settings.MERENGO_FORGET_DAYS),
     ).exclude(files_deleted_at=None)
+    warned = Order.objects.filter(status=Order.Status.DELIVERED).exclude(
+        Q(expiry_warned_at=None) | Q(files_deleted_at=None)
+    )
+    expired = [order.pk for order in warned if order.online_until() <= now]
+    forgotten = Order.objects.filter(Q(pk__in=expired) | Q(pk__in=cancelled))
     old = Withdrawal.objects.filter(created_at__lt=now - timedelta(days=WITHDRAWAL_DAYS))
     cleaned = forgotten.count() + old.count()
     forgotten.delete()

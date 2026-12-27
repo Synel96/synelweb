@@ -94,7 +94,14 @@ Két hétköznapi szó és két számjegy, ékezet nélkül: `alma-csillag-47` (
 - `POST /api/merengo/gifts/<ajándék>/unlock/` (`password`): az ajándék oldala kérdezi, a saját szerveréről.
   Válasz: `open`, `wrong_password` vagy `too_many_tries` (`retryAfter`: másodperc). A `since` új jelszónál változik.
 
-A `Gift` külön él a rendeléstől, mert az hamarabb törlődik; név nincs benne.
+A `Gift` külön él a rendeléstől, így a 2 év után is nyitva hagyott ajándék működik tovább; név nincs benne.
+
+## Lejárat
+
+Az átadott emlék 2 évig érhető el, és a rendelés is addig marad meg (`Order.online_until`). Lejárat előtt 45
+nappal a napi futás (`clean_merengo_files`) levelet küld a vevőnek, nekünk pedig értesítést (`expiry.py`). Ha a
+levél nem megy el, másnap újra próbálja, és erről is szól. A levél után legalább 30 napig semmi sem törlődik,
+ahogy az ÁSZF ígéri. Az emlék oldalát nem ez kapcsolja le, azt kézzel kell.
 
 ## A CRM-ben
 

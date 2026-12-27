@@ -27,6 +27,18 @@ FIGURES_INCLUDED = {
 }
 
 
+# How long a finished memory stays online, and how long before its end we have to write.
+ONLINE_YEARS = 2
+NOTICE = timedelta(days=30)
+
+
+def years_after(at, years):
+    try:
+        return at.replace(year=at.year + years)
+    except ValueError:  # 29 February
+        return at.replace(year=at.year + years, month=3, day=1)
+
+
 class Order(models.Model):
     """An order from merengo.eu, placed without an account.
 
@@ -148,6 +160,8 @@ class Order(models.Model):
     submitted_at = models.DateTimeField("Beérkezett", null=True, blank=True)
     finished_at = models.DateTimeField("Lezárva", null=True, blank=True)
     files_deleted_at = models.DateTimeField("Fájlok törölve", null=True, blank=True)
+    # The letter saying that the two years are nearly over (see expiry.py)
+    expiry_warned_at = models.DateTimeField("Lejárati levél elküldve", null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -189,10 +203,21 @@ class Order(models.Model):
     def owned_by(self, token):
         return isinstance(token, str) and constant_time_compare(self.token_hash, _hash(token))
 
+    def online_until(self):
+        """Until when the finished memory has to be there; None if it is not handed over.
+
+        Two years, but never less than 30 days after the letter about it: that is
+        what the terms on merengo.eu promise.
+        """
+        if self.status != self.Status.DELIVERED or self.finished_at is None:
+            return None
+        end = years_after(self.finished_at, ONLINE_YEARS)
+        return max(end, self.expiry_warned_at + NOTICE) if self.expiry_warned_at else end
+
     def save(self, *args, **kwargs):
         # The files are deleted a while after this (see cleanup.py).
         if self.status not in self.FINISHED:
-            self.finished_at = None
+            self.finished_at = self.expiry_warned_at = None
         elif self.finished_at is None:
             self.finished_at = timezone.now()
         super().save(*args, **kwargs)
@@ -235,8 +260,8 @@ class OrderFile(models.Model):
 class Gift(models.Model):
     """The finished memory and the password that opens it.
 
-    Apart from the order, as that is forgotten sooner than the gift goes offline;
-    nothing here tells whose it is. The password is kept readable, so that we can
+    Apart from the order, so that a gift left online longer still opens after its
+    order is forgotten; nothing here tells whose it is. The password is kept readable, so that we can
     tell it again to a customer who has lost it.
     """
 

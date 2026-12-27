@@ -12,9 +12,9 @@ from rest_framework.test import APITestCase
 
 from crm.models import CrmLink, CrmRecord
 
-from . import cleanup, passwords, storage
-from .emails import SCENE_IMAGES, moment
-from .models import Gift, Order, OrderFile, Withdrawal
+from . import cleanup, expiry, passwords, storage
+from .emails import BUDAPEST, SCENE_IMAGES, day, moment
+from .models import Gift, Order, OrderFile, Withdrawal, years_after
 from .notifications import announce, announce_withdrawal, summary
 from .prices import price_of
 
@@ -511,11 +511,67 @@ class CleanupTests(OrderTestCase):
         self.assertEqual(types, {"image", "video"})
         self.assertEqual(cleanup.clean(), 0)
 
-    def test_a_year_later_the_order_is_gone(self):
+    def test_a_delivered_order_is_kept_for_two_years(self):
+        ago = timezone.now() - timedelta(days=690)
+        order = self.order("delivered", 710, finished_at=ago, files_deleted_at=ago)
+        with mock.patch("merengo.emails._send", return_value=True) as send, mock.patch("crm.push.send"):
+            self.assertEqual(expiry.warn(), 1)
+            self.assertEqual(expiry.warn(), 0)  # only once
+        self.assertEqual(send.call_count, 1)
+        order.refresh_from_db()
+        self.assertEqual(order.online_until(), years_after(ago, 2))
+        cleanup.clean()
+        self.assertTrue(Order.objects.filter(pk=order.pk).exists())
+        ago = timezone.now() - timedelta(days=732)
+        Order.objects.update(finished_at=ago, expiry_warned_at=timezone.now() - timedelta(days=46))
+        self.assertEqual(cleanup.clean(), 1)
+        self.assertFalse(Order.objects.exists())
+
+    def test_too_early_to_warn(self):
+        self.order("delivered", 690, finished_at=timezone.now() - timedelta(days=683))
+        self.order("cancelled", 760, finished_at=timezone.now() - timedelta(days=750))
+        self.assertEqual(expiry.warn(), 0)
+
+    def test_nothing_is_deleted_until_the_customer_was_told(self):
+        ago = timezone.now() - timedelta(days=800)
+        order = self.order("delivered", 810, finished_at=ago, files_deleted_at=ago)
+        for outcome in ({"return_value": False}, {"side_effect": OSError}):
+            with (
+                mock.patch("merengo.emails._send", **outcome),
+                mock.patch("crm.push.send") as push,
+                self.assertLogs("merengo.expiry", "ERROR"),
+            ):
+                self.assertEqual(expiry.warn(), 0)
+            self.assertIn("nem ment el", push.call_args.args[0]["body"])
+            self.assertEqual(cleanup.clean(), 0)
+        with mock.patch("merengo.emails._send", return_value=True) as send, mock.patch("crm.push.send"):
+            self.assertEqual(expiry.warn(), 1)
+        order.refresh_from_db()
+        # Told late, so it gets its 30 days, and the letter says so.
+        self.assertEqual(order.online_until(), order.expiry_warned_at + timedelta(days=30))
+        self.assertEqual(send.call_args.args[3]["until"], day(order.online_until().astimezone(BUDAPEST)))
+        self.assertEqual(cleanup.clean(), 0)
+
+    def test_the_letter_about_the_end(self):
+        ago = timezone.now() - timedelta(days=690)
+        order = self.order("delivered", 710, finished_at=ago, name="Te & én", email="teszt@pelda.hu")
+        with override_settings(**MAILBOX), mock.patch("crm.push.send"):
+            self.assertEqual(expiry.warn(), 1)
+        letter = next(letter for letter in mail.outbox if letter.to == ["teszt@pelda.hu"])
+        for text in (letter.body, letter.alternatives[0][0]):
+            self.assertIn(day(years_after(ago, 2).astimezone(BUDAPEST)), text)
+            self.assertIn(order.number, text)
+        self.assertIn("Te &amp; én", letter.alternatives[0][0])
+
+    def test_two_years_from_a_leap_day(self):
+        leap = timezone.now().replace(year=2028, month=2, day=29)
+        self.assertEqual((years_after(leap, 2).month, years_after(leap, 2).day), (3, 1))
+
+    def test_a_year_later_a_cancelled_order_is_gone(self):
         ago = timezone.now() - timedelta(days=366)
-        gone = self.order("delivered", 400, finished_at=ago, files_deleted_at=ago)
+        gone = self.order("cancelled", 400, finished_at=ago, files_deleted_at=ago)
         # Never before its files are.
-        waiting = self.order("delivered", 400, finished_at=ago)
+        waiting = self.order("cancelled", 400, finished_at=ago)
         cleanup.clean()
         self.assertEqual([o.pk for o in Order.objects.all()], [waiting.pk])
         self.assertNotEqual(gone.pk, waiting.pk)

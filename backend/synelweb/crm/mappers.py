@@ -674,6 +674,8 @@ class MerengoOrderHandler(MappedHandler):
             "submittedAt": iso(obj.submitted_at),
             "finishedAt": iso(obj.finished_at),
             "filesDeletedAt": iso(obj.files_deleted_at),
+            "onlineUntil": iso(obj.online_until()),
+            "expiryWarnedAt": iso(obj.expiry_warned_at),
             "keepDays": settings.MERENGO_KEEP_DAYS,
             "dealId": self.deals().get(obj.pk),
             "files": [
@@ -703,7 +705,7 @@ class MerengoOrderHandler(MappedHandler):
         ):
             raise RecordError("Ezt az állapotot a rendelés oldalán lévő gomb állítja be, levéllel együtt.")
         obj.status = status
-        obj.save(update_fields=["status", "finished_at"])
+        obj.save(update_fields=["status", "finished_at", "expiry_warned_at"])
 
     def delete(self, record_id):
         raise RecordError("Rendelést csak az adminban lehet törölni, a fájljaival együtt.")
