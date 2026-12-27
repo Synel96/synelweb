@@ -254,6 +254,7 @@ class SubmitTests(OrderTestCase):
         self.assertEqual(
             order.price,
             {
+                "list": "2026-12",
                 "lines": [
                     {"name": "Alapcsomag", "amount": 12_500},
                     {"name": "2 további helyszín", "amount": 5_000},
@@ -263,6 +264,14 @@ class SubmitTests(OrderTestCase):
                 "atLeast": False,
             },
         )
+
+    def test_pets_cost_extra_on_the_new_list(self):
+        figures = [{"kind": kind} for kind in ("person", "person", "pet")]
+        order = Order(figures=figures, price=price_of("2027-01", "rozsakert", [], figures))
+        self.assertEqual(order.price["lines"][1:], [{"name": "1 kisállat", "amount": 2_000}])
+        self.assertEqual((order.price["total"], order.extras()), (14_500, ["1 kisállat"]))
+        order.price = price_of("2026-12", "rozsakert", [], figures)
+        self.assertEqual((order.price["total"], order.extras()), (12_500, []))
 
     def test_every_occasion_has_a_card(self):
         for occasion in ("valentin", "anyaknapja", "evfordulo", "szuletesnap", "nevnap", "karacsony", "egyeb"):

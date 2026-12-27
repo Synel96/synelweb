@@ -1,7 +1,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import FIGURES_INCLUDED, TITLE_LENGTH, Order, OrderFile, Withdrawal
+from .models import TITLE_LENGTH, Order, OrderFile, Withdrawal
 from .prices import PRICES
 
 MAX_PLACES = 5
@@ -28,7 +28,7 @@ class PlaceSerializer(serializers.Serializer):
 
 
 class FigureSerializer(serializers.Serializer):
-    kind = serializers.ChoiceField(choices=list(FIGURES_INCLUDED))
+    kind = serializers.ChoiceField(choices=["person", "pet"])
     name = serializers.CharField(max_length=80)
     about = serializers.CharField(min_length=10, max_length=2_000)
 

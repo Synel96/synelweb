@@ -20,7 +20,7 @@ from crm.models import CrmLink, CrmRecord
 from crm.quotes import _new_id, _record, _split_name
 
 from . import emails
-from .models import FIGURES_INCLUDED, PLACES_INCLUDED, Order
+from .models import PLACES_INCLUDED, Order
 from .prices import price_text
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ def _counted(count, included):
 
 def summary(order):
     figures = Counter(figure["kind"] for figure in order.figures)
-    people, pets = (_counted(figures[kind], FIGURES_INCLUDED[kind]) for kind in ("person", "pet"))
+    people, pets = (_counted(figures[kind], order.figures_included[kind]) for kind in ("person", "pet"))
     count = Counter(order.files.values_list("kind", flat=True))
     return "\n".join(
         [

@@ -3,7 +3,8 @@
 merengo.eu shows the same prices (src/prices.ts there) and sends the name of the
 list it showed. To raise them, add a new list here first and put this live, then
 switch the site over: whoever has the form open meanwhile still gets the price
-they saw. An old list can go a few days later; orders keep their own price.
+they saw. What a list includes (FIGURES_INCLUDED in models.py) has to stay as long as
+there are orders sent in with it.
 """
 
 from .models import FIGURES_INCLUDED, PLACES_INCLUDED, Order
@@ -11,6 +12,8 @@ from .models import FIGURES_INCLUDED, PLACES_INCLUDED, Order
 PRICES = {
     # scene: a main scene of their own, which costs at least this much more
     "2026-12": {"base": 12_500, "place": 2_500, "figure": 2_000, "scene": 5_000},
+    # The same, but the pets are not in the package any more.
+    "2027-01": {"base": 12_500, "place": 2_500, "figure": 2_000, "scene": 5_000},
 }
 
 
@@ -27,10 +30,12 @@ def price_of(name, scene, places, figures):
     if extra > 0:
         lines.append({"name": f"{extra} további helyszín", "amount": extra * prices["place"]})
     for kind, label in (("person", "személy"), ("pet", "kisállat")):
-        extra = sum(figure["kind"] == kind for figure in figures) - FIGURES_INCLUDED[kind]
+        included = FIGURES_INCLUDED[name][kind]
+        extra = sum(figure["kind"] == kind for figure in figures) - included
         if extra > 0:
-            lines.append({"name": f"{extra} további {label}", "amount": extra * prices["figure"]})
+            lines.append({"name": f"{extra} további {label}" if included else f"{extra} {label}", "amount": extra * prices["figure"]})
     return {
+        "list": name,
         "lines": lines,
         "total": sum(line["amount"] for line in lines),
         # The exact price is agreed on by e-mail.
