@@ -22,7 +22,7 @@ A SZÁMLA
 {% endfor %}Ha valamelyik adat hibás, a fizetés előtt írj a lenti címre.{% else %}Kérjük, írd meg a számlához a teljes neved és a címed a lenti címre.{% endif %}
 
 ELÁLLÁS
-{% if order.early_start %}Kérted, hogy a fizetés után kezdjük el a munkát, és ne várjuk ki a 14 napos elállási határidőt. Tudomásul vetted, hogy ha ezután felmondod a szerződést, az addig elvégzett munkával arányos díjat meg kell fizetned, és hogy az emlék átadása után az elállási jogodat elveszíted.{% else %}Nem kérted, hogy a fizetés után rögtön nekikezdjünk, ezért a munka a 14 napos elállási határidő letelte után indul. Ha mégis hamarabb szeretnéd, írj nekünk.{% endif %}
+{% if order.early_start %}Kérted, hogy a fizetés beérkezése után kezdjük el a munkát. Tudomásul vetted, hogy a 14 napos elállási jogod is ekkor kezdődik, ezért a munka már ez alatt az idő alatt folyik. Ha a munka megkezdése után mondod le, az addig elvégzett munkával arányos díjat ki kell fizetned, az emlék átadása után pedig az elállási jogodat elveszíted.{% else %}Nem kérted, hogy a fizetés után rögtön nekikezdjünk, ezért a munka a 14 napos elállási határidő letelte után indul. Ha mégis hamarabb szeretnéd, írj nekünk.{% endif %}
 Általános Szerződési Feltételek: {{ site }}/aszf
 
 Ez egy automatikus levél, kérjük, erre ne válaszolj. Kérdésed van? Írj ide: {{ reply_to }}
