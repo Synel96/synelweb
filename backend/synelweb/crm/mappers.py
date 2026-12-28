@@ -644,6 +644,7 @@ class MerengoOrderHandler(MappedHandler):
             "name": obj.name,
             "email": obj.email,
             "phone": obj.phone,
+            "language": obj.language,
             "status": obj.status,
             "occasion": obj.get_occasion_display(),
             "neededBy": obj.needed_by.isoformat() if obj.needed_by else None,

@@ -71,6 +71,10 @@ meg, elment-e az igazolás. Ha nem, kézzel kell elküldeni, erre az értesíté
 - `POST /crm-api/merengo/orders/<id>/invoice/` (`sent`): elküldted a számlát (`false`: mégsem). Kifizetés után a
   CRM addig jelzi a rendelésnél, hogy számlát kell küldeni, amíg ezt meg nem nyomod.
 
+A vevő azon a nyelven kap minden levelet, amelyiken rendelt (`language`: hu, en, de). A sablonokban a magyar mondat a
+kulcs (`{% t %}…{% endt %}`), a fordítások a `locales/` mappában vannak, a hiányzót a teszt jelzi. Külföldre a számlaszám
+helyett IBAN megy, ezt a szerver számolja ki; a BIC-et a `MERENGO_BANK_BIC` adja meg.
+
 A számlaszám nélkül (`MERENGO_BANK_ACCOUNT`) nem lehet elfogadni. Továbbiak: `MERENGO_BANK_HOLDER`,
 `MERENGO_BANK_NAME`. A számlázási adatok (`billing`), a fizetés módja (`payment`) és az azonnali kezdés
 kérése (`earlyStart`) az űrlappal érkeznek, de nem kötelezők. A számlát kézzel kell kiállítani.

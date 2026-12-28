@@ -117,7 +117,7 @@ class OfferView(OrderActionView):
         order.save()
         update_deal(
             order,
-            f"Elfogadó levél elküldve ({order.number}): {forints(order.final_price)}, {emails.ready(order)}.",
+            f"Elfogadó levél elküldve ({order.number}): {forints(order.final_price)}, {emails.ready(order, "hu")}.",
         )
         return Response({"sent": True}), payment
 

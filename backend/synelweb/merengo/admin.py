@@ -38,7 +38,7 @@ class OrderAdmin(admin.ModelAdmin):
                 )
             },
         ),
-        ("Kapcsolat", {"fields": ("name", "email", "phone")}),
+        ("Kapcsolat", {"fields": ("name", "email", "phone", "language")}),
         ("Fő helyszín", {"fields": ("scene", "scene_idea", "scene_title", "scene_music")}),
         ("Az emlék", {"fields": ("places_list", "figures_list", "letter", "card", "files_list")}),
         (
@@ -154,7 +154,7 @@ class OrderAdmin(admin.ModelAdmin):
 class WithdrawalAdmin(admin.ModelAdmin):
     list_display = ("name", "contract", "email", "created_at", "receipt_sent_at")
     search_fields = ("name", "email", "contract")
-    readonly_fields = ("name", "email", "contract", "note", "created_at", "receipt_sent_at")
+    readonly_fields = ("name", "email", "contract", "note", "language", "created_at", "receipt_sent_at")
 
     def has_add_permission(self, request):
         return False

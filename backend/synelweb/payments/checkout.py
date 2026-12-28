@@ -78,7 +78,7 @@ def _page_of(payment):
     params = {
         "mode": "payment",
         "payment_method_types": ["card"],  # Apple Pay and Google Pay come with it
-        "locale": "hu",
+        "locale": source_of(payment).language(payment),
         "line_items": [
             {
                 "quantity": 1,

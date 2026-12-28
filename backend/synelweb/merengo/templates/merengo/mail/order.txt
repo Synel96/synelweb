@@ -1,25 +1,25 @@
-{% autoescape off %}Szia, {{ order.name }}!
+{% load letters %}{% autoescape off %}{% t %}Szia, {{ order.name }}!{% endt %}
 
-Megkaptuk a rendelésed. Köszönjük, hogy ránk bízod az emlékeiteket.
-Rendelésszámod: {{ order.number }}
+{% t %}Megkaptuk a rendelésed. Köszönjük, hogy ránk bízod az emlékeiteket.{% endt %}
+{% t %}Rendelésszámod:{% endt %} {{ order.number }}
 
-MI TÖRTÉNIK MOST?
+{% t %}MI TÖRTÉNIK MOST?{% endt %}
 {% for title, text in steps %}{{ forloop.counter }}. {{ title }} {{ text }}
 {% endfor %}
-AMIT KÉRTÉL
+{% t %}AMIT KÉRTÉL{% endt %}
 {% for label, value in details %}{{ label }}: {{ value }}
 {% endfor %}{% if lines %}
-VÁRHATÓ ÁR
+{% t %}VÁRHATÓ ÁR{% endt %}
 {% for name, amount in lines %}{{ name }}: {{ amount }}
-{% endfor %}Összesen: {{ total }}
+{% endfor %}{% t %}Összesen{% endt %}: {{ total }}
 {% endif %}
-Most még nem kell fizetned. Ez a levél azt igazolja, hogy a rendelésed megérkezett. A szerződés akkor jön létre, amikor a végleges ár és a határidő ismeretében fizetsz.
+{% t %}Most még nem kell fizetned.{% endt %} {% t %}Ez a levél azt igazolja, hogy a rendelésed megérkezett. A szerződés akkor jön létre, amikor a végleges ár és a határidő ismeretében fizetsz.{% endt %}
 
-Kimaradt valami, vagy változtatnál? Írj a lenti címre a rendelésszámoddal.
+{% t %}Kimaradt valami, vagy változtatnál? Írj a lenti címre a rendelésszámoddal.{% endt %}
 
-Ez egy automatikus levél, kérjük, erre ne válaszolj. Kérdésed van? Írj ide: {{ reply_to }}
+{% t %}Ez egy automatikus levél, kérjük, erre ne válaszolj. Kérdésed van? Írj ide:{% endt %} {{ reply_to }}
 
 Merengő
-Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.
-{{ site }}
+{% t %}Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.{% endt %}
+{{ home }}
 {% endautoescape %}

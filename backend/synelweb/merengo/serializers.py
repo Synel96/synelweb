@@ -108,6 +108,7 @@ class SubmitSerializer(serializers.ModelSerializer):
             "earlyStart",
             "consent",
             "reference",
+            "language",
             "prices",
             "files",
         ]
@@ -141,5 +142,5 @@ class SubmitSerializer(serializers.ModelSerializer):
 class WithdrawalSerializer(serializers.ModelSerializer):
     class Meta:
         model = Withdrawal
-        fields = ["name", "email", "contract", "note"]
+        fields = ["name", "email", "contract", "note", "language"]
         extra_kwargs = {"name": {"min_length": 2}, "note": {"max_length": 2_000}}

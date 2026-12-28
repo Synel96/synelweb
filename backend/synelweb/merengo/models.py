@@ -8,6 +8,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
 from . import passwords
+from .translations import Language
 
 
 def _hash(token):
@@ -118,6 +119,8 @@ class Order(models.Model):
     uploads_signed = models.PositiveIntegerField(default=0, editable=False)
 
     name = models.CharField("Név", max_length=120, blank=True)
+    # Of the site they ordered on: we write to them in it.
+    language = models.CharField("Nyelv", max_length=2, choices=Language.choices, default=Language.HU)
     email = models.EmailField("E-mail", blank=True)
     phone = models.CharField("Telefon", max_length=40, blank=True)
     occasion = models.CharField("Alkalom", max_length=12, choices=Occasion.choices, blank=True)
@@ -340,6 +343,7 @@ class Withdrawal(models.Model):
     # As they typed it: the number of the order, or when they placed it.
     contract = models.CharField("Melyik rendelés", max_length=200)
     note = models.TextField("Megjegyzés", blank=True)
+    language = models.CharField("Nyelv", max_length=2, choices=Language.choices, default=Language.HU)
     created_at = models.DateTimeField("Beküldve", auto_now_add=True)
     receipt_sent_at = models.DateTimeField("Igazolás elküldve", null=True, blank=True)
 

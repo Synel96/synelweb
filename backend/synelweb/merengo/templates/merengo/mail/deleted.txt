@@ -1,16 +1,16 @@
-{% autoescape off %}Szia, {{ order.name }}!
+{% load letters %}{% autoescape off %}{% t %}Szia, {{ order.name }}!{% endt %}
 
-Töröltük a Merengőnél leadott rendelésedet ({{ order.number }}), a képeiddel, a zenéiddel és a szövegeiddel együtt. Nem készítjük el az emléket.
+{% t %}Töröltük a Merengőnél leadott rendelésedet ({{ order.number }}), a képeiddel, a zenéiddel és a szövegeiddel együtt. Nem készítjük el az emléket.{% endt %}
 {% if note %}
 {{ note }}
 {% endif %}
-{% if paid %}A befizetett {{ paid }} visszatérítéséről külön írunk. Ha már kaptál tőlünk számlát, azt a törvény szerint megőrizzük.{% else %}Fizetned nem kell. Ha korábban kaptál tőlünk fizetési adatokat, kérjük, már ne utalj.{% endif %}
+{% if paid %}{% t %}A befizetett {{ paid }} visszatérítéséről külön írunk. Ha már kaptál tőlünk számlát, azt a törvény szerint megőrizzük.{% endt %}{% else %}{% t %}Fizetned nem kell. Ha korábban kaptál tőlünk fizetési adatokat, kérjük, már ne utalj.{% endt %}{% endif %}
 
-Ha nem számítottál erre, írj ide: {{ reply_to }}
+{% t %}Ha nem számítottál erre, írj ide:{% endt %} {{ reply_to }}
 
-Ez egy automatikus levél, kérjük, erre ne válaszolj.
+{% t %}Ez egy automatikus levél, kérjük, erre ne válaszolj.{% endt %}
 
 Merengő
-Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.
-{{ site }}
+{% t %}Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.{% endt %}
+{{ home }}
 {% endautoescape %}

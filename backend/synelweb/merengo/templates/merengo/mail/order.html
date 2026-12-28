@@ -1,16 +1,17 @@
 {% extends "merengo/mail/base.html" %}
-{% block preview %}Átnézzük, és e-mailben megírjuk a végleges árat és a határidőt. Most még nem kell fizetned.{% endblock %}
+{% load letters %}
+{% block preview %}{% t %}Átnézzük, és e-mailben megírjuk a végleges árat és a határidőt. Most még nem kell fizetned.{% endt %}{% endblock %}
 {% block hero %}{% if scene_image %}
             <tr>
-              <td bgcolor="#0d2342" style="font-size:0;line-height:0;"><img src="{{ scene_image }}" width="600" alt="{{ order.get_scene_display }}" style="display:block;width:100%;height:auto;border:0;"></td>
+              <td bgcolor="#0d2342" style="font-size:0;line-height:0;"><img src="{{ scene_image }}" width="600" alt="{{ scene_name }}" style="display:block;width:100%;height:auto;border:0;"></td>
             </tr>{% endif %}{% endblock %}
 {% block content %}
-                <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">Megkaptuk a rendelésed</h1>
-                <p style="margin:0 0 16px;">Szia, {{ order.name }}!</p>
-                <p style="margin:0 0 16px;">Köszönjük, hogy ránk bízod az emlékeiteket. Minden képed és történeted megérkezett hozzánk.</p>
-                <p style="margin:0;">Rendelésszámod: <strong style="white-space:nowrap;color:#855a10;">{{ order.number }}</strong></p>
+                <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">{% t %}Megkaptuk a rendelésed{% endt %}</h1>
+                <p style="margin:0 0 16px;">{% t %}Szia, {{ order.name }}!{% endt %}</p>
+                <p style="margin:0 0 16px;">{% t %}Köszönjük, hogy ránk bízod az emlékeiteket. Minden képed és történeted megérkezett hozzánk.{% endt %}</p>
+                <p style="margin:0;">{% t %}Rendelésszámod:{% endt %} <strong style="white-space:nowrap;color:#855a10;">{{ order.number }}</strong></p>
 
-                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">Mi történik most?</h2>
+                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">{% t %}Mi történik most?{% endt %}</h2>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{% for title, text in steps %}
                   <tr>
                     <td width="46" valign="top" style="padding:8px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="32" height="32" align="center" valign="middle" bgcolor="#102a4c" style="border-radius:16px;color:#f0c36d;font-family:Georgia,'Times New Roman',serif;font-size:16px;line-height:32px;">{{ forloop.counter }}</td></tr></table></td>
@@ -18,7 +19,7 @@
                   </tr>{% endfor %}
                 </table>
 
-                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">Amit kértél</h2>
+                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">{% t %}Amit kértél{% endt %}</h2>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{% for label, value in details %}
                   <tr>
                     <td width="38%" valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">{{ label }}</td>
@@ -26,21 +27,21 @@
                   </tr>{% endfor %}
                 </table>
 {% if lines %}
-                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">Várható ár</h2>
+                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">{% t %}Várható ár{% endt %}</h2>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{% for name, amount in lines %}
                   <tr>
                     <td style="padding:6px 12px 6px 0;">{{ name }}</td>
                     <td align="right" style="padding:6px 0;white-space:nowrap;">{{ amount }}</td>
                   </tr>{% endfor %}
                   <tr>
-                    <td style="padding:12px 12px 0 0;border-top:2px solid #dcaa50;font-weight:bold;">Összesen</td>
+                    <td style="padding:12px 12px 0 0;border-top:2px solid #dcaa50;font-weight:bold;">{% t %}Összesen{% endt %}</td>
                     <td align="right" style="padding:12px 0 0;border-top:2px solid #dcaa50;font-weight:bold;font-size:20px;white-space:nowrap;">{{ total }}</td>
                   </tr>
                 </table>
 {% endif %}
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:32px;">
-                  <tr><td bgcolor="#fbecd7" style="padding:18px 22px;border-radius:10px;"><strong>Most még nem kell fizetned.</strong> Ez a levél azt igazolja, hogy a rendelésed megérkezett. A szerződés akkor jön létre, amikor a végleges ár és a határidő ismeretében fizetsz.</td></tr>
+                  <tr><td bgcolor="#fbecd7" style="padding:18px 22px;border-radius:10px;"><strong>{% t %}Most még nem kell fizetned.{% endt %}</strong> {% t %}Ez a levél azt igazolja, hogy a rendelésed megérkezett. A szerződés akkor jön létre, amikor a végleges ár és a határidő ismeretében fizetsz.{% endt %}</td></tr>
                 </table>
-                <p style="margin:28px 0 0;">Kimaradt valami, vagy változtatnál? Írj ide a rendelésszámoddal: <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
+                <p style="margin:28px 0 0;">{% t %}Kimaradt valami, vagy változtatnál? Írj ide a rendelésszámoddal:{% endt %} <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
                 <p style="margin:20px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:20px;">Merengő</p>
 {% endblock %}
