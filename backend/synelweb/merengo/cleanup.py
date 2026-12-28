@@ -30,6 +30,21 @@ def delete_files(order):
     order.save(update_fields=["files_deleted_at"])
 
 
+def discard(order):
+    """Makes an order one that was never sent in, long ago: nobody sees it any more, and
+    clean() deletes it with its files, also if wipe() cannot reach them now."""
+    long_ago = timezone.now() - timedelta(days=settings.MERENGO_DRAFT_DAYS + 2)
+    Order.objects.filter(pk=order.pk).update(status=Order.Status.DRAFT, submitted_at=None, created_at=long_ago)
+
+
+def wipe(order):
+    try:
+        delete_files(order)
+        order.delete()
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not delete Merengő order %s yet", order.pk)
+
+
 def clean():
     """Returns how many were cleaned; a failed one is tried again next time."""
     now = timezone.now()

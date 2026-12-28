@@ -6,8 +6,9 @@ from django.core import mail
 from django.test import override_settings
 from django.utils import timezone
 
+from merengo.cleanup import clean
 from merengo.emails import BUDAPEST, day
-from merengo.models import Order, OrderFile, years_after
+from merengo.models import Gift, Order, OrderFile, years_after
 from payments.models import Payment
 from payments.tests import SETTINGS as PAYMENT_SETTINGS
 from payments.tests import StripeMixin
@@ -332,6 +333,94 @@ class PasswordTests(MerengoTestCase):
         self.assertEqual(self.ask().status_code, 403)
 
 
+@override_settings(**MAIL)
+class DeleteTests(MerengoTestCase):
+    def setUp(self):
+        super().setUp()
+        Order.objects.filter(pk=self.order.pk).update(email="teszt@pelda.hu")
+        CrmRecord.objects.create(collection="deals", record_id="deal1", data={"id": "deal1", "value": 1})
+        files = mock.patch("merengo.storage.delete_all")
+        self.files = files.start()
+        self.addCleanup(files.stop)
+
+    def delete(self, **body):
+        return self.client.post(
+            f"/crm-api/merengo/orders/{self.order.pk}/delete/",
+            body,
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+
+    def exists(self):
+        return Order.objects.filter(pk=self.order.pk).exists()
+
+    def test_deleted_with_a_letter(self):
+        self.sign_in()
+        self.load()
+        Gift.objects.create(order=self.order, password="x", changed_at=timezone.now())
+        self.assertEqual(self.delete(note="Sajnáljuk <3").json(), {"sent": True})
+        self.assertFalse(self.exists() or OrderFile.objects.exists() or Gift.objects.exists())
+        self.files.assert_called_once()
+        [letter] = mail.outbox
+        self.assertEqual(letter.to, ["teszt@pelda.hu"])
+        html = letter.alternatives[0][0]
+        for text in (letter.body, html):
+            self.assertIn(self.order.number, text)
+            self.assertIn("Fizetned nem kell", text)
+        self.assertIn("Sajnáljuk <3", letter.body)
+        self.assertIn("Sajnáljuk &lt;3", html)
+        self.assertEqual(self.load()[COLLECTION], [])
+        self.assertFalse(CrmLink.objects.filter(object_id=self.order.pk).exists())
+        [activity] = CrmRecord.objects.filter(collection="activities")
+        self.assertIn("Rendelés törölve", activity.data["body"])
+        self.assertIn(self.order.number, AuditEntry.objects.get(collection=COLLECTION, action="delete").title)
+        self.assertEqual(self.delete().status_code, 404)
+
+    def test_the_letter_after_a_payment(self):
+        self.sign_in()
+        Order.objects.filter(pk=self.order.pk).update(status="paid", paid_at=timezone.now(), final_price=21_500)
+        self.delete()
+        for text in (mail.outbox[0].body, mail.outbox[0].alternatives[0][0]):
+            self.assertIn("21\u00a0500 Ft", text)
+            self.assertNotIn("Fizetned nem kell", text)
+
+    def test_kept_if_the_letter_fails(self):
+        self.sign_in()
+        with mock.patch("merengo.emails._send", side_effect=OSError), self.assertLogs("merengo.offers", "ERROR"):
+            self.assertEqual(self.delete().status_code, 502)
+        self.assertTrue(self.exists())
+        self.files.assert_not_called()
+        self.assertEqual(self.delete(letter=False).json(), {"sent": False})
+        self.assertFalse(self.exists())
+        self.assertEqual(mail.outbox, [])
+
+    def test_files_that_cannot_be_deleted_now(self):
+        self.sign_in()
+        self.files.side_effect = OSError
+        with self.assertLogs("merengo.cleanup", "ERROR"):
+            self.assertEqual(self.delete().status_code, 200)
+        self.assertEqual(self.load()[COLLECTION], [])
+        self.assertTrue(self.exists())
+        self.files.side_effect = None
+        clean()
+        self.assertFalse(self.exists())
+
+    def test_a_delivered_one_stays(self):
+        self.sign_in()
+        Order.objects.filter(pk=self.order.pk).update(status="delivered", finished_at=timezone.now())
+        self.assertEqual(self.delete().status_code, 409)
+        self.assertTrue(self.exists())
+        self.assertEqual(mail.outbox, [])
+
+    def test_only_for_those_who_may_delete(self):
+        user = get_user_model().objects.create_user("munkatars", password="titok-12345", is_staff=True)
+        for role in ("employee", "editor"):
+            CrmProfile.objects.update_or_create(user=user, defaults={"role": role})
+            self.sign_in("munkatars")
+            self.assertEqual(self.delete().status_code, 403)
+        self.assertTrue(self.exists())
+
+
 @override_settings(**PAYMENT_SETTINGS)
 class CardTests(StripeMixin, OfferTests):
     """Everything an offer does, with card payment on; and the payment itself."""
@@ -403,6 +492,16 @@ class CardTests(StripeMixin, OfferTests):
         self.act("paid")
         self.order.refresh_from_db()
         self.assertEqual(self.order.payment, "transfer")
+        self.assertEqual(self.sessions.all["cs_1"].status, "expired")
+        self.assertEqual(self.checkout(payment).status_code, 409)
+
+    def test_a_deleted_order_cannot_be_paid(self):
+        self.sign_in()
+        self.offer()
+        payment = self.payment()
+        self.checkout(payment)
+        with mock.patch("merengo.storage.delete_all"):
+            self.assertEqual(self.act("delete").status_code, 200)
         self.assertEqual(self.sessions.all["cs_1"].status, "expired")
         self.assertEqual(self.checkout(payment).status_code, 409)
 

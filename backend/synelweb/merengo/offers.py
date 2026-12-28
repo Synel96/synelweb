@@ -6,6 +6,8 @@
    Paid by card, this happens by itself (see card.py).
 3. invoice: noted once we have sent the invoice, which is made elsewhere.
 4. extension: a delivered memory stays online for longer than its two years.
+
+Or it is deleted, with everything the customer has sent; they are told in a letter.
 """
 
 import logging
@@ -18,17 +20,19 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from crm import audit
+from crm.models import CrmLink
 from crm.roles import can
 from crm.views import CrmSessionAuthentication
 
 from payments import checkout, sources
 
-from . import card, emails
+from . import card, cleanup, emails
 from .crm import COLLECTION
-from .models import Order
-from .notifications import update_deal
+from .models import Gift, Order
+from .notifications import LINK_COLLECTION, update_deal
 from .prices import forints
-from .serializers import ExtensionSerializer, OfferSerializer
+from .serializers import DeleteSerializer, ExtensionSerializer, OfferSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +40,11 @@ logger = logging.getLogger(__name__)
 class MayEditOrders(IsAdminUser):
     def has_permission(self, request, view):
         return super().has_permission(request, view) and can(request.user, COLLECTION, "upsert")
+
+
+class MayDeleteOrders(IsAdminUser):
+    def has_permission(self, request, view):
+        return super().has_permission(request, view) and can(request.user, COLLECTION, "delete")
 
 
 def refused(text, status=409):
@@ -171,3 +180,44 @@ class ExtensionView(OrderActionView):
             + ("A levél elment." if sent else "A levelet NEM sikerült elküldeni."),
         )
         return Response({"sent": sent})
+
+
+class DeleteView(OrderActionView):
+    permission_classes = [MayDeleteOrders]
+
+    def post(self, request, pk):
+        """Deleted only once the letter has gone out, unless `letter` is false."""
+        serializer = DeleteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with transaction.atomic():
+            order = self.order(pk)
+            if order.status == Order.Status.DELIVERED:
+                return refused(
+                    "Átadott rendelést nem lehet törölni, mert az emléke még elérhető. "
+                    "Ha tényleg törölnéd, állítsd előbb „Lemondva” állapotra!"
+                )
+            if data["letter"] and not self.tell(order, data["note"]):
+                return refused("A levelet nem sikerült elküldeni, ezért a rendelés megmaradt.", 502)
+            record_id = f"mo-{order.pk}"
+            audit.record_change(
+                request.user, COLLECTION, record_id, "delete", {"name": f"{order.number} {order.name}"}, None
+            )
+            update_deal(
+                order,
+                f"Rendelés törölve ({order.number}). "
+                + ("A vevőnek elment a levél." if data["letter"] else "A vevő nem kapott levelet."),
+            )
+            CrmLink.objects.filter(collection__in=(COLLECTION, LINK_COLLECTION), object_id=order.pk).delete()
+            Gift.objects.filter(order=order).delete()
+            cleanup.discard(order)
+        checkout.cancel(card.payments_of(order))
+        cleanup.wipe(order)
+        return Response({"sent": data["letter"]})
+
+    def tell(self, order, note):
+        try:
+            return emails.send_deleted(order, note)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not write about the deletion of Merengő order %s", order.pk)
+            return False

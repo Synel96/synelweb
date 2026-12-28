@@ -202,6 +202,11 @@ def send_extension(order, note=""):
     return _send("extension", f"Meghosszabbítottuk az emléked ({order.number})", order.email, context)
 
 
+def send_deleted(order, note=""):
+    context = {"order": order, "note": note, "paid": forints(order.final_price) if order.paid_at else ""}
+    return _send("deleted", f"Töröltük a rendelésed ({order.number})", order.email, context)
+
+
 def send_receipt(withdrawal):
     context = {"withdrawal": withdrawal, "at": moment(withdrawal.created_at)}
     sent = _send("withdrawal", "Megkaptuk az elállásodat", withdrawal.email, context)
