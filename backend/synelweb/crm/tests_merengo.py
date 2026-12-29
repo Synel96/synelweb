@@ -62,7 +62,9 @@ class MerengoTests(MerengoTestCase):
 
     def test_only_the_status_can_be_changed(self):
         self.sign_in()
+        Gift(order=self.order, sent_at=timezone.now()).renew()
         [record] = self.load()[COLLECTION]
+        self.assertTrue(record["handedOver"])
         [result] = self.upsert(COLLECTION, {**record, "status": "delivered", "name": "Más"})
         self.assertTrue(result["ok"], result)
         self.order.refresh_from_db()
@@ -182,8 +184,9 @@ class OfferTests(MerengoTestCase):
 
         self.assertEqual(self.act("paid").json(), {"sent": True})
         self.order.refresh_from_db()
-        self.assertEqual(self.order.status, "paid")
+        self.assertEqual(self.order.status, "in_progress")
         self.assertIsNotNone(self.order.paid_at)
+        self.assertIn("már készítjük", mail.outbox[1].body)
         self.assertEqual(mail.outbox[1].attachments[0][0], "merengo-aszf.pdf")
         self.assertEqual(CrmRecord.objects.filter(collection="activities").count(), 2)
         self.assertEqual(self.offer().status_code, 409)  # already paid
@@ -214,7 +217,7 @@ class OfferTests(MerengoTestCase):
     def test_the_states_that_come_with_a_letter_cannot_be_set_by_hand(self):
         self.sign_in()
         [record] = self.load()[COLLECTION]
-        for status in ("awaiting", "paid"):
+        for status in ("awaiting", "paid", "in_progress", "delivered"):
             self.assertFalse(self.upsert(COLLECTION, {**record, "status": status})[0]["ok"])
 
     def test_invoice(self):
@@ -227,7 +230,7 @@ class OfferTests(MerengoTestCase):
         for _ in range(2):
             self.assertEqual(self.act("invoice", sent=True).json(), {"sent": True})
         self.assertIsNotNone(self.load()[COLLECTION][0]["invoicedAt"])
-        self.assertEqual(Order.objects.get(pk=self.order.pk).status, "paid")
+        self.assertEqual(Order.objects.get(pk=self.order.pk).status, "in_progress")
         # The offer, the payment and the invoice, once each
         self.assertEqual(CrmRecord.objects.filter(collection="activities").count(), 3)
         self.act("invoice", sent=False)
@@ -556,7 +559,7 @@ class CardTests(StripeMixin, OfferTests):
 
         self.assertEqual(self.webhook(payment).status_code, 200)
         self.order.refresh_from_db()
-        self.assertEqual((self.order.status, self.order.payment), ("paid", "card"))
+        self.assertEqual((self.order.status, self.order.payment), ("in_progress", "card"))
         self.assertIsNotNone(self.order.paid_at)
         self.assertEqual(
             self.subjects()[1:],

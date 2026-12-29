@@ -2,7 +2,8 @@
 
 1. offer: the final price and the deadline go to the customer in an e-mail, with
    what they need to pay it. Paying is how they accept it.
-2. paid: once the money is here. Confirms the contract, together with the terms.
+2. paid: once the money is here. The work begins ("Készül"), and a letter says so; it
+   confirms the contract, together with the terms.
    Paid by card, this happens by itself (see card.py).
 3. invoice: noted once we have sent the invoice, which is made elsewhere.
 4. extension: a delivered memory stays online for longer than its two years.
@@ -64,7 +65,7 @@ class OrderActionView(APIView):
 
 
 def mark_paid(order, how):
-    order.status, order.payment = Order.Status.PAID, how
+    order.status, order.payment = Order.Status.IN_PROGRESS, how
     order.paid_at = order.paid_at or timezone.now()
     order.save()
 
@@ -78,7 +79,7 @@ def confirm_payment(order):
         sent = False
     update_deal(
         order,
-        f"Kifizetve ({order.number}, {order.get_payment_display().lower()}): {forints(order.final_price)}. "
+        f"Kifizetve, készül ({order.number}, {order.get_payment_display().lower()}): {forints(order.final_price)}. "
         + ("A visszaigazolás elment." if sent else "A visszaigazolást NEM sikerült elküldeni."),
     )
     return sent
@@ -127,10 +128,11 @@ class PaidView(OrderActionView):
         """The payment is noted even if the letter about it fails; `sent` tells which."""
         with transaction.atomic():
             order = self.order(pk)
-            if order.status not in (Order.Status.AWAITING, Order.Status.PAID):
+            again = order.paid_at and order.status in (Order.Status.PAID, Order.Status.IN_PROGRESS)
+            if order.status != Order.Status.AWAITING and not again:
                 return refused("Ez a rendelés nem fizetésre vár.")
             # Pressed again to resend the letter: it stays paid the way it was.
-            how = order.payment if order.status == Order.Status.PAID else Order.Payment.TRANSFER
+            how = order.payment if again else Order.Payment.TRANSFER
             mark_paid(order, how)
         checkout.cancel(card.payments_of(order))
         return Response({"sent": confirm_payment(order)})

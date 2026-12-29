@@ -204,5 +204,6 @@
   "VÁLTOZTATNÁL RAJTA?": "MÖCHTEST DU ETWAS ÄNDERN?",
   "A lejárat előtt e-mailben szólunk. Ha szeretnéd, utána évi {{ fee }}-ért meghosszabbíthatod.": "Vor dem Ablauf schreiben wir dir eine E-Mail. Wenn du möchtest, kannst du sie dann für {{ fee }} pro Jahr verlängern.",
   "Elkészült az emléked ({number})": "Deine Erinnerung ist fertig ({number})",
-  "A Merengő csapata": "Dein Merengő-Team"
+  "A Merengő csapata": "Dein Merengő-Team",
+  "A rendelésedet már készítjük, és amint elkészült, e-mailben küldjük.": "Wir arbeiten schon an deiner Bestellung und schicken sie dir per E-Mail, sobald sie fertig ist."
 }

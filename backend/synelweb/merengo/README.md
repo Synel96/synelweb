@@ -81,7 +81,7 @@ meg, elment-e az igazolás. Ha nem, kézzel kell elküldeni, erre az értesíté
 
 - `POST /crm-api/merengo/orders/<id>/offer/` (`price`, `days`, `note`): a végleges ár, a határidő és az
   utalás adatai levélben. Az állapot „Fizetésre vár” lesz; ha a levél nem megy el, semmi sem változik.
-- `POST /crm-api/merengo/orders/<id>/paid/`: megjött a pénz. „Fizetve”, és visszaigazolás megy a
+- `POST /crm-api/merengo/orders/<id>/paid/`: megjött a pénz. „Készül” lesz, és visszaigazolás megy a
   szerződésről, mellette az ÁSZF (`<MERENGO_SITE_URL>/aszf.pdf`).
 - `POST /crm-api/merengo/orders/<id>/invoice/` (`sent`): elküldted a számlát (`false`: mégsem). Kifizetés után a
   CRM addig jelzi a rendelésnél, hogy számlát kell küldeni, amíg ezt meg nem nyomod.
@@ -99,7 +99,7 @@ kérése (`earlyStart`) az űrlappal érkeznek; a kezdés kérését az űrlap m
 `card.py`, a `payments` app használatával (annak a README-je írja le a Stripe beállítását). Ha a
 `MERENGO_CARD_PAYMENT` értéke `1`, és a Stripe kulcsai is megvannak, az elfogadó levélbe egy „Fizetés
 bankkártyával” gomb is bekerül: a merengo.eu/fizetes oldalra visz, onnan a Stripe-ra. Ha fizettek, a rendelés
-magától „Fizetve” lesz, elmegy a visszaigazolás, és mi is kapunk értesítést. Átutaláskor továbbra is a CRM
+magától „Készül” lesz, elmegy a visszaigazolás, és mi is kapunk értesítést. Átutaláskor továbbra is a CRM
 gombját kell megnyomni; ez a kártyás fizetést le is zárja. Újra elküldött ajánlatnál a régi link megszűnik.
 Ha mégis olyan rendelésre jön kártyás fizetés, amely már nem arra várt, arról külön figyelmeztetés megy.
 
@@ -129,7 +129,7 @@ mostani lejárattól számítanak, a vevő levelet kap az új dátumról, és az
 ## A CRM-ben
 
 A CRM „Merengő” oldala az `addon:merengo:orders` gyűjteményből olvas (`crm/mappers.py`), és csak az
-állapotot írhatja. A fájlokat a `crm.py` adja ki, bejelentkezve, `business` jogosultsággal:
+állapotot írhatja, azt is csak akkor, ha a hozzá tartozó levél már elment. A fájlokat a `crm.py` adja ki, bejelentkezve, `business` jogosultsággal:
 
 - `GET /crm-api/merengo/files/<id>/preview/`: kisebb JPG, illetve MP3, a szerveren át (a zene
   tekerhető). A Cloudinary-cím, amiről olvas, nem jár le, ezért nem kerülhet a böngészőbe.

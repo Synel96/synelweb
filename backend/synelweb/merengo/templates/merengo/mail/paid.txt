@@ -3,6 +3,7 @@
 {% t %}Megérkezett a fizetésed ({{ order.number }}): {{ total }}, {{ paid_on }}{% endt %}
 {% t %}Köszönjük! Ezzel létrejött a szerződésünk, ez a levél a visszaigazolása.{% endt %}
 
+{% t %}A rendelésedet már készítjük, és amint elkészült, e-mailben küldjük.{% endt %}
 {% t %}Elkészül:{% endt %} {{ ready }}
 
 {% t %}AMIT KÉSZÍTÜNK{% endt %}

@@ -204,5 +204,6 @@
   "VÁLTOZTATNÁL RAJTA?": "WOULD YOU CHANGE ANYTHING?",
   "A lejárat előtt e-mailben szólunk. Ha szeretnéd, utána évi {{ fee }}-ért meghosszabbíthatod.": "We will e-mail you before it expires. If you like, you can then extend it for {{ fee }} a year.",
   "Elkészült az emléked ({number})": "Your keepsake is ready ({number})",
-  "A Merengő csapata": "The Merengő team"
+  "A Merengő csapata": "The Merengő team",
+  "A rendelésedet már készítjük, és amint elkészült, e-mailben küldjük.": "We are already working on your order, and we'll e-mail it to you as soon as it's ready."
 }

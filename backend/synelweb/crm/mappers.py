@@ -631,7 +631,12 @@ class MerengoOrderHandler(MappedHandler):
     extra_keys = ()
 
     def queryset(self):
-        return Order.objects.exclude(status=Order.Status.DRAFT).prefetch_related("files")
+        return Order.objects.exclude(status=Order.Status.DRAFT).select_related("gift").prefetch_related("files")
+
+    @staticmethod
+    def handed_over(obj):
+        """Whether the customer has got the letter with the gift."""
+        return hasattr(obj, "gift") and obj.gift.sent_at is not None
 
     def deals(self):
         if not hasattr(self, "_deals"):
@@ -674,6 +679,7 @@ class MerengoOrderHandler(MappedHandler):
             "reference": obj.reference,
             "submittedAt": iso(obj.submitted_at),
             "finishedAt": iso(obj.finished_at),
+            "handedOver": self.handed_over(obj),
             "filesDeletedAt": iso(obj.files_deleted_at),
             "onlineUntil": iso(obj.online_until()),
             "expiryWarnedAt": iso(obj.expiry_warned_at),
@@ -699,10 +705,11 @@ class MerengoOrderHandler(MappedHandler):
         status = choice(
             record, "status", [c for c in Order.Status.choices if c[0] != Order.Status.DRAFT], label="Állapot"
         )
-        # These two come with a letter to the customer (merengo/offers.py).
+        # These come with a letter to the customer (merengo/offers.py, merengo/gifts.py).
         if status != obj.status and (
             (status == Order.Status.AWAITING and not obj.offered_at)
-            or (status == Order.Status.PAID and not obj.paid_at)
+            or (status in (Order.Status.PAID, Order.Status.IN_PROGRESS) and not obj.paid_at)
+            or (status == Order.Status.DELIVERED and not self.handed_over(obj))
         ):
             raise RecordError("Ezt az állapotot a rendelés oldalán lévő gomb állítja be, levéllel együtt.")
         obj.status = status

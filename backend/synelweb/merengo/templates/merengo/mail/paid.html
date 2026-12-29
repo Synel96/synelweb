@@ -5,6 +5,7 @@
                 <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">{% t %}Megérkezett a fizetésed{% endt %}</h1>
                 <p style="margin:0 0 16px;">{% t %}Szia, {{ order.name }}!{% endt %}</p>
                 <p style="margin:0 0 16px;">{% t %}Köszönjük! <strong style="white-space:nowrap;">{{ total }}</strong> érkezett meg hozzánk ({{ paid_on }}). Ezzel létrejött a szerződésünk, ez a levél a visszaigazolása.{% endt %}</p>
+                <p style="margin:0 0 16px;">{% t %}A rendelésedet már készítjük, és amint elkészült, e-mailben küldjük.{% endt %}</p>
                 <p style="margin:0;"><strong>{% t %}Elkészül:{% endt %}</strong> {{ ready }}</p>
                 <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">{% t %}Amit készítünk{% endt %}</h2>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{% for label, value in details %}
