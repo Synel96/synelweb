@@ -1,27 +1,27 @@
-{% autoescape off %}Szia, {{ order.name }}!
+{% load letters %}{% autoescape off %}{% t %}Szia, {{ order.name }}!{% endt %}
 
-Elkészült az emléked ({{ order.number }}).
+{% t %}Elkészült az emléked ({{ order.number }}).{% endt %}
 {% if note %}
 {{ note }}
 {% endif %}
-Nézd meg először te, mielőtt átadod:
+{% t %}Nézd meg először te, mielőtt átadod:{% endt %}
 {{ gift.url }}
 
-Jelszó: {{ gift.password }}
-Eddig elérhető: {{ until }}
+{% t %}Jelszó:{% endt %} {{ gift.password }}
+{% t %}Eddig elérhető:{% endt %} {{ until }}
 
-ÍGY ADHATOD ÁT
-A levélhez csatoltuk a QR-kártyádat, képként és nyomtatható PDF-ként is. Kinyomtatva tedd borítékba, vagy küldd el a képet üzenetben.
-A jelszó szándékosan nincs rajta a kártyán. Írd meg vagy mondd el annak, akinek az ajándékot szánod. A kis- és nagybetű nem számít.
+{% t %}ÍGY ADHATOD ÁT{% endt %}
+{% t %}A levélhez csatoltuk a QR-kártyádat, képként és nyomtatható PDF-ként is. Kinyomtatva tedd borítékba, vagy küldd el a képet üzenetben.{% endt %}
+{% t %}A jelszó szándékosan nincs rajta a kártyán. Írd meg vagy mondd el annak, akinek az ajándékot szánod. A kis- és nagybetű nem számít.{% endt %}
 
-VÁLTOZTATNÁL RAJTA?
-Egy kör javítás benne van az árban. Írd meg egyben, min változtassunk: {{ reply_to }}
+{% t %}VÁLTOZTATNÁL RAJTA?{% endt %}
+{% t %}Egy kör javítás benne van az árban. Írd meg egyben, min változtassunk, a rendelésszámoddal ({{ order.number }}):{% endt %} {{ reply_to }}
 
-A lejárat előtt e-mailben szólunk. Ha szeretnéd, utána évi {{ fee }}-ért meghosszabbíthatod.
+{% t %}A lejárat előtt e-mailben szólunk. Ha szeretnéd, utána évi {{ fee }}-ért meghosszabbíthatod.{% endt %}
 
-Ez egy automatikus levél, kérjük, erre ne válaszolj. Kérdésed van? Írj ide: {{ reply_to }}
+{% t %}Ez egy automatikus levél, kérjük, erre ne válaszolj. Kérdésed van? Írj ide:{% endt %} {{ reply_to }}
 
 Merengő
-Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.
-{{ site }}
+{% t %}Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.{% endt %}
+{{ home }}
 {% endautoescape %}

@@ -1,4 +1,6 @@
-from datetime import timedelta
+import re
+from datetime import date, timedelta
+from pathlib import Path
 from unittest import mock
 
 from cloudinary.utils import api_sign_request
@@ -12,11 +14,15 @@ from rest_framework.test import APITestCase
 
 from crm.models import CrmLink, CrmRecord
 
-from . import cards, cleanup, expiry, passwords, storage
+from packages.models import ExchangeRate
+from payments import sources
+
+from . import card, cards, cleanup, emails, expiry, passwords, storage
 from .emails import BUDAPEST, SCENE_IMAGES, day, moment
 from .models import Gift, Order, OrderFile, Withdrawal, years_after
 from .notifications import announce, announce_withdrawal, summary
-from .prices import price_of
+from .prices import forints, price_of
+from .translations import texts, translate
 
 URL = "/api/merengo/orders/"
 ORIGIN = "https://merengo.eu"
@@ -220,6 +226,7 @@ class SubmitTests(OrderTestCase):
         saved = order.files.get(kind="audio")
         self.assertEqual((saved.note, saved.format, saved.size), ("A tóparthoz", "mp3", MB))
         self.assertFalse(order.reference)  # never without asking
+        self.assertEqual(order.language, "hu")
         self.announce.assert_called_once()
 
         # The first answer got lost: sending again is fine and changes nothing.
@@ -353,6 +360,12 @@ class SubmitTests(OrderTestCase):
             order.refresh_from_db()
             self.assertEqual((order.scene, order.scene_idea), (scene, kept))
 
+    def test_the_language_they_ordered_in(self):
+        order = self.start()
+        self.submit([{"id": self.add()["id"]}], language="de")
+        order.refresh_from_db()
+        self.assertEqual(order.language, "de")
+
     def test_may_be_shown_as_a_reference(self):
         order = self.start()
         self.assertEqual(self.submit([{"id": self.add()["id"]}], reference=True).status_code, 200)
@@ -469,6 +482,9 @@ class CorsTests(OrderTestCase):
         self.assertEqual(self.post(URL, HTTP_ORIGIN=ORIGIN).headers["Access-Control-Allow-Origin"], ORIGIN)
         payment = "/api/payments/00000000-0000-4000-8000-000000000000/checkout/"
         self.assertEqual(self.preflight(payment).headers.get("Access-Control-Allow-Origin"), ORIGIN)
+        with mock.patch("packages.currency.fetch_rates", return_value={}):
+            rates = self.client.get("/api/exchange-rates/", secure=True, HTTP_ORIGIN=ORIGIN)
+        self.assertEqual(rates.headers["Access-Control-Allow-Origin"], ORIGIN)
         for path in ("/crm-api/auth/me/", "/api/quote-requests/"):
             self.assertNotIn("Access-Control-Allow-Origin", self.preflight(path).headers)
 
@@ -880,10 +896,125 @@ class GiftTests(APITestCase):
         self.assertEqual(self.unlock(self.gift.password).status_code, 404)
 
     def test_every_address_fits_on_every_card(self):
-        url = f"https://merengo.eu/ajandek/{'w' * 17}"
+        url = f"https://merengo.eu/ajandek/{'w' * 15}"
         blank = cards.draw("nincs ilyen", url)
-        for card in Order.Card.values:
-            picture = cards.draw(card, url)
-            self.assertEqual(picture.size, (1500, 2100))
+        for language, longer in (("hu", ""), ("en", ""), ("de", "w")):
+            for card in Order.Card.values:
+                picture = cards.draw(card, url + longer, language)
+                self.assertEqual(picture.size, (1500, 2100))
         self.assertEqual(blank.tobytes(), cards.draw("egyeb", url).tobytes())
         self.assertTrue(cards.pdf(picture).startswith(b"%PDF"))
+
+
+@override_settings(
+    **MAILBOX, MERENGO_BANK_ACCOUNT="11773016-11111018-00000000", MERENGO_BANK_BIC="TESTHUHB", MERENGO_CARD_PAYMENT=True
+)
+class LanguageTests(TestCase):
+    """Whoever ordered in English or German gets every letter in that language."""
+
+    LETTERS = Path(__file__).parent / "templates/merengo/mail"
+
+    def setUp(self):
+        ExchangeRate.objects.create(target_currency="EUR", rate="0.002735")
+        ExchangeRate.objects.create(target_currency="USD", rate="0.002926")
+        get = mock.patch("merengo.emails.requests.get", return_value=mock.Mock(content=b"%PDF"))
+        self.get = get.start()
+        self.addCleanup(get.stop)
+
+    def order(self, language, **changes):
+        order, _ = Order.start()
+        price = price_of("2027-01c", "egyedi", [{}] * 4, [{"kind": "person"}] * 3 + [{"kind": "pet"}] * 2)
+        fields = {
+            "name": "Alex <b>", "email": "alex@pelda.hu", "occasion": "valentin", "scene": "egyedi", "card": "nevnap",
+            "scene_music": "satie-gymnopedie", "places": [{"title": "London", "music": "bach-preludium"}],
+            "figures": [{"kind": "pet", "name": "Rex"}], "needed_by": date(2027, 2, 14), "status": "delivered",
+            "price": price, "final_price": price["total"], "work_days": 3, "early_start": True,
+            "paid_at": timezone.now(), "finished_at": timezone.now(),
+            "billing": {**BILLING, "taxNumber": "DE123", "country": "Deutschland"},
+        }  # fmt: skip
+        for name, value in {**fields, "language": language, **changes}.items():
+            setattr(order, name, value)
+        order.save()
+        return order
+
+    def send_all(self, language):
+        order = self.order(language)
+        emails.send_confirmation(order)
+        for early, card in ((True, "https://pay"), (False, "")):
+            order.early_start = early
+            emails.send_offer(order, "", card)
+            emails.send_paid(order)
+        emails.send_expiry(order)
+        emails.send_extension(order)
+        Gift(order=order, slug=f"m-{order.pk}", key="K" * 43).renew()
+        emails.send_gift(order)
+        emails.send_deleted(order)
+        emails.send_deleted(self.order(language, paid_at=None, billing={}))
+        emails.send_offer(self.order(language, billing={}, work_days=1))
+        emails.send_receipt(Withdrawal.objects.create(**WITHDRAWAL, language=language))
+        return mail.outbox
+
+    def test_no_hungarian_is_left(self):
+        own = r"Németh Szilveszter|Hajnal tér|Teszt Elek|Bocsi|Merengő|Fő tér|nevnap|valentin|anyaknapja"
+        for language in ("en", "de"):
+            mail.outbox.clear()
+            letters = self.send_all(language)
+            self.assertEqual(len(letters), 12)
+            for letter in letters:
+                for text in (letter.subject, letter.body, letter.alternatives[0][0]):
+                    self.assertNotRegex(re.sub(own, "", text), r"[őűŐŰ]|\b(és|vagy|nem|egy|hogy|számla|fizet\w*)\b")
+                    self.assertNotIn("{", re.sub(r"<style>.*?</style>", "", text, flags=re.S))
+                html = letter.alternatives[0][0]
+                self.assertIn(f'<html lang="{language}">', html)
+                self.assertIn(f'href="https://merengo.eu/{language}"', html)
+                self.assertNotIn("Alex <b>", html)
+
+    def test_every_text_is_translated_with_its_variables(self):
+        used = set()
+        for file in self.LETTERS.iterdir():
+            used |= set(re.findall(r"{% t %}(.*?){% endt %}", file.read_text("utf-8"), re.S))
+        for language in ("en", "de"):
+            translated = texts(language)
+            self.assertLessEqual(used, set(translated))
+            self.assertEqual(set(translated), set(texts("en")))
+            for key, text in translated.items():
+                parts = r"{{.*?}}|{\w+}|<.*?>"
+                self.assertCountEqual(re.findall(parts, key), re.findall(parts, text), key)
+
+    def test_every_choice_is_translated(self):
+        labels = [*Order.Occasion.labels, *Order.Card.labels]
+        labels += [scene.label for scene in Order.Scene if scene != Order.Scene.CUSTOM]
+        for language in ("en", "de"):
+            for label in labels:
+                self.assertTrue(translate(language, label))
+
+    def test_the_price_the_transfer_and_the_dates(self):
+        order = self.order("de")
+        emails.send_offer(order)
+        body = mail.outbox[0].body
+        self.assertIn(f"{forints(order.final_price)} (≈ 89 €)", body)
+        self.assertIn("IBAN: HU42 1177 3016 1111 1018 0000 0000", body)
+        self.assertIn("BIC: TESTHUHB", body)
+        self.assertIn("2 weitere Schauplätze", body)
+        self.assertIn("1 weitere Person", body)
+        self.assertIn("innerhalb von 3 Arbeitstagen", body)
+        self.assertEqual(day(date(2027, 3, 1), "de"), "1. März 2027")
+        self.assertEqual(day(date(2027, 3, 1), "en"), "1 March 2027")
+        emails.send_offer(self.order("hu"))
+        self.assertIn("Számlaszám: 11773016-11111018-00000000", mail.outbox[1].body)
+        self.assertNotRegex(mail.outbox[1].body, "≈|BIC")
+
+    def test_the_terms_come_translated_and_in_hungarian(self):
+        emails.send_paid(self.order("en"))
+        names = [attachment[0] for attachment in mail.outbox[0].attachments]
+        self.assertEqual(names, ["merengo-terms.pdf", "merengo-aszf.pdf"])
+        self.assertEqual(self.get.call_args_list[0].args[0], "https://merengo.eu/aszf-en.pdf")
+
+    def test_they_pay_in_their_language_too(self):
+        payment = card.ask(self.order("en"))
+        self.assertTrue(sources.link(payment).startswith("https://merengo.eu/en/payment?id="))
+        self.assertEqual(sources.source_of(payment).language(payment), "en")
+        self.assertIn("3D keepsake (M-", payment.title)
+
+    def test_we_are_told_the_language_in_hungarian(self):
+        self.assertIn("Nyelv: német", summary(self.order("de")))

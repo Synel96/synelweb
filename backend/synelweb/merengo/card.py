@@ -12,6 +12,7 @@ from . import emails
 from .models import Order
 from .notifications import crm_path
 from .prices import forints
+from .translations import translate
 
 # Stripe takes no less.
 LEAST = 175
@@ -28,12 +29,11 @@ def payments_of(order):
 def ask(order):
     """What the letter of the offer links to."""
     last_day = timezone.now().astimezone(emails.BUDAPEST) + timedelta(days=emails.PAY_DAYS)
-    ready = emails.ready(order)
     return Payment.objects.create(
         source=Payment.Source.MERENGO,
         source_id=order.pk,
-        title=f"3D emlék ({order.number})",
-        description=f"Elkészül: {ready}.",
+        title=translate(order.language, "3D emlék ({number})").format(number=order.number),
+        description=translate(order.language, "Elkészül: {ready}.").format(ready=emails.ready(order)),
         amount=order.final_price,
         # The offer stands until the end of the day that the letter names.
         expires_at=datetime.combine(last_day.date() + timedelta(days=1), time(), emails.BUDAPEST),
@@ -41,8 +41,11 @@ def ask(order):
 
 
 class MerengoSource(sources.Source):
-    def page(self):
-        return f"{settings.MERENGO_SITE_URL}/fizetes"
+    def page(self, payment):
+        return settings.MERENGO_SITE_URL + emails.PAGES["payment"][self.language(payment)]
+
+    def language(self, payment):
+        return Order.objects.values_list("language", flat=True).filter(pk=payment.source_id).first() or "hu"
 
     def payable(self, payment):
         return (

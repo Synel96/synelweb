@@ -8,7 +8,7 @@ def delete_orphans(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("merengo", "0015_extended_until")]
+    dependencies = [("merengo", "0016_language")]
 
     operations = [
         migrations.AddField(

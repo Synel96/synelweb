@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 # A gift is made once it is paid for.
 WITH_GIFT = (Order.Status.PAID, Order.Status.IN_PROGRESS, Order.Status.DELIVERED)
 # The address, short enough for the QR code on the cards, and the key: 32 bytes in base64
-LINK = re.compile(r"(https://\S+)/ajandek/([a-z0-9][a-z0-9-]{0,16})/?#([A-Za-z0-9_-]{43})")
+LINK = re.compile(r"(https://\S+)/(?:ajandek|en/gift|de/geschenk)/([a-z0-9][a-z0-9-]{0,15})/?#([A-Za-z0-9_-]{43})")
 SALT = "merengo-gift"
 # How long a device that has opened it need not ask for the password again.
 REMEMBERED = timedelta(days=30)
@@ -47,7 +47,7 @@ REMEMBERED = timedelta(days=30)
 
 def gift_of(order):
     """Made when first asked for."""
-    gift = Gift.objects.filter(order=order).first()
+    gift = Gift.objects.select_related("order").filter(order=order).first()
     if gift is None:
         gift = Gift(order=order)
         gift.renew()
@@ -122,7 +122,7 @@ class CardView(FileView):
 
     def get(self, request, pk):
         gift = get_object_or_404(Gift.objects.select_related("order").exclude(slug=None), order=pk)
-        card = cards.png(cards.draw(gift.order.card, gift.url))
+        card = cards.png(cards.draw(gift.order.card, gift.url, gift.order.language))
         response = HttpResponse(card, content_type="image/png")
         response["Cache-Control"] = "private, no-store"
         return response

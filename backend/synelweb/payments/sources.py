@@ -29,9 +29,13 @@ def source_of(payment):
 
 
 class Source:
-    def page(self):
-        """The page of the site where its payments can be seen and paid; empty if there is none yet."""
+    def page(self, payment):
+        """The page of the site where it can be seen and paid; empty if there is none yet."""
         raise NotImplementedError
+
+    def language(self, payment):
+        """Of Stripe's page."""
+        return "hu"
 
     def payable(self, payment):
         """Whether it can still be paid, as far as the source is concerned."""
@@ -47,7 +51,7 @@ class Source:
 
 def link(payment):
     """Where the customer can pay it, or an empty string while the site has no page for it."""
-    page = source_of(payment).page()
+    page = source_of(payment).page(payment)
     return f"{page}?id={payment.public_id}" if page else ""
 
 
@@ -72,7 +76,7 @@ def tell_owner(subject, body, url):
 
 
 class SynelwebSource(Source):
-    def page(self):
+    def page(self, payment):
         return settings.SYNELWEB_PAYMENT_PAGE
 
     def received(self, payment):

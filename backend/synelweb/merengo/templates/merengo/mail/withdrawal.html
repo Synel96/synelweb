@@ -1,24 +1,25 @@
 {% extends "merengo/mail/base.html" %}
-{% block preview %}Az elállási nyilatkozatod átvételének igazolása. Őrizd meg ezt a levelet.{% endblock %}
+{% load letters %}
+{% block preview %}{% t %}Az elállási nyilatkozatod átvételének igazolása. Őrizd meg ezt a levelet.{% endt %}{% endblock %}
 {% block content %}
-                <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">Megkaptuk az elállásodat</h1>
-                <p style="margin:0 0 16px;">Szia, {{ withdrawal.name }}!</p>
-                <p style="margin:0;">Ez a levél igazolja, hogy a nyilatkozatod megérkezett hozzánk. Őrizd meg.</p>
+                <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">{% t %}Megkaptuk az elállásodat{% endt %}</h1>
+                <p style="margin:0 0 16px;">{% t %}Szia, {{ withdrawal.name }}!{% endt %}</p>
+                <p style="margin:0;">{% t %}Ez a levél igazolja, hogy a nyilatkozatod megérkezett hozzánk. Őrizd meg.{% endt %}</p>
 
-                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">A nyilatkozatod</h2>
+                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">{% t %}A nyilatkozatod{% endt %}</h2>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                  <tr><td bgcolor="#fbecd7" style="padding:18px 22px;border-radius:10px;font-style:italic;">Kijelentem, hogy elállok az alábbi rendelésre kötött szerződéstől.</td></tr>
+                  <tr><td bgcolor="#fbecd7" style="padding:18px 22px;border-radius:10px;font-style:italic;">{% t %}Kijelentem, hogy elállok az alábbi rendelésre kötött szerződéstől.{% endt %}</td></tr>
                 </table>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
-                  <tr><td width="38%" valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">Név</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ withdrawal.name }}</td></tr>
-                  <tr><td valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">Rendelés</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ withdrawal.contract }}</td></tr>
-                  <tr><td valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">E-mail</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ withdrawal.email }}</td></tr>{% if withdrawal.note %}
-                  <tr><td valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">Megjegyzés</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ withdrawal.note|linebreaksbr }}</td></tr>{% endif %}
-                  <tr><td valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">Beküldve</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;"><strong>{{ at }}</strong></td></tr>
+                  <tr><td width="38%" valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">{% t %}Név{% endt %}</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ withdrawal.name }}</td></tr>
+                  <tr><td valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">{% t %}Rendelés{% endt %}</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ withdrawal.contract }}</td></tr>
+                  <tr><td valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">{% t %}E-mail{% endt %}</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ withdrawal.email }}</td></tr>{% if withdrawal.note %}
+                  <tr><td valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">{% t %}Megjegyzés{% endt %}</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;">{{ withdrawal.note|linebreaksbr }}</td></tr>{% endif %}
+                  <tr><td valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid #ead9bf;color:#4d5f78;">{% t %}Beküldve{% endt %}</td><td valign="top" style="padding:10px 0;border-bottom:1px solid #ead9bf;"><strong>{{ at }}</strong></td></tr>
                 </table>
 
-                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">Mi történik most?</h2>
-                <p style="margin:0 0 16px;">Átnézzük a rendelésedet, és e-mailben megírjuk, mekkora összeg jár vissza. Ha már fizettél, a visszajáró összeget az elállástól számított 14 napon belül visszautaljuk.</p>
-                <p style="margin:0;">Ha nem te küldted a nyilatkozatot, írj ide: <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
+                <h2 style="margin:36px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:1.3;font-weight:normal;color:#102a4c;">{% t %}Mi történik most?{% endt %}</h2>
+                <p style="margin:0 0 16px;">{% t %}Átnézzük a rendelésedet, és e-mailben megírjuk, mekkora összeg jár vissza. Ha már fizettél, a visszajáró összeget az elállástól számított 14 napon belül visszautaljuk.{% endt %}</p>
+                <p style="margin:0;">{% t %}Ha nem te küldted a nyilatkozatot, írj ide:{% endt %} <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
                 <p style="margin:20px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:20px;">Merengő</p>
 {% endblock %}

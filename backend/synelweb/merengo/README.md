@@ -32,7 +32,7 @@ Hibakódok (`code`): `too_large`, `too_many`, `files_missing`, `no_memories`,
 ## A kész ajándék
 
 Minden emlék kézzel készül a merengo repóban (ott a README „Az elkészült ajándék” része írja le), a címe
-`merengo.eu/ajandek/<slug>`. A személyes tartalma titkosítva van kint, a kulcsát ez a szerver őrzi, és csak a jelszóra
+`merengo.eu/ajandek/<slug>` (angolul `/en/gift/`, németül `/de/geschenk/`, a rendelés nyelve szerint). A személyes tartalma titkosítva van kint, a kulcsát ez a szerver őrzi, és csak a jelszóra
 adja ki (`POST /api/merengo/gifts/<slug>/unlock/`, `gifts.py`). A CRM rendelésoldala fizetés után:
 
 - `GET|POST /crm-api/merengo/orders/<id>/gift/` (`link`): a kész emlék linkje, a végén `#` után a kulccsal. Csak
@@ -85,6 +85,10 @@ meg, elment-e az igazolás. Ha nem, kézzel kell elküldeni, erre az értesíté
   szerződésről, mellette az ÁSZF (`<MERENGO_SITE_URL>/aszf.pdf`).
 - `POST /crm-api/merengo/orders/<id>/invoice/` (`sent`): elküldted a számlát (`false`: mégsem). Kifizetés után a
   CRM addig jelzi a rendelésnél, hogy számlát kell küldeni, amíg ezt meg nem nyomod.
+
+A vevő azon a nyelven kap minden levelet, amelyiken rendelt (`language`: hu, en, de). A sablonokban a magyar mondat a
+kulcs (`{% t %}…{% endt %}`), a fordítások a `locales/` mappában vannak, a hiányzót a teszt jelzi. Külföldre a számlaszám
+helyett IBAN megy, ezt a szerver számolja ki; a BIC-et a `MERENGO_BANK_BIC` adja meg.
 
 A számlaszám nélkül (`MERENGO_BANK_ACCOUNT`) nem lehet elfogadni. Továbbiak: `MERENGO_BANK_HOLDER`,
 `MERENGO_BANK_NAME`. A számlázási adatok (`billing`), a fizetés módja (`payment`) és az azonnali kezdés

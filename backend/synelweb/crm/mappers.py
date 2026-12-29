@@ -624,7 +624,7 @@ class SiteCheckHandler(MappedHandler):
 class MerengoOrderHandler(MappedHandler):
     """The orders sent in at merengo.eu (merengo.Order). Only the status can be
     changed here: the rest is what the customer wrote. Deleting one also deletes
-    files at Cloudinary, so that stays in the admin."""
+    files at Cloudinary and writes to the customer: see merengo.offers.DeleteView."""
 
     model = Order
     prefix = "mo-"
@@ -644,6 +644,7 @@ class MerengoOrderHandler(MappedHandler):
             "name": obj.name,
             "email": obj.email,
             "phone": obj.phone,
+            "language": obj.language,
             "status": obj.status,
             "occasion": obj.get_occasion_display(),
             "neededBy": obj.needed_by.isoformat() if obj.needed_by else None,

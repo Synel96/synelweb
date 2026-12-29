@@ -1,23 +1,23 @@
-{% autoescape off %}Szia, {{ withdrawal.name }}!
+{% load letters %}{% autoescape off %}{% t %}Szia, {{ withdrawal.name }}!{% endt %}
 
-Ez a levél igazolja, hogy az elállási nyilatkozatod megérkezett hozzánk. Őrizd meg.
+{% t %}Ez a levél igazolja, hogy az elállási nyilatkozatod megérkezett hozzánk. Őrizd meg.{% endt %}
 
-A NYILATKOZATOD
-Kijelentem, hogy elállok az alábbi rendelésre kötött szerződéstől.
-Név: {{ withdrawal.name }}
-Rendelés: {{ withdrawal.contract }}
-E-mail: {{ withdrawal.email }}
-{% if withdrawal.note %}Megjegyzés: {{ withdrawal.note }}
-{% endif %}Beküldve: {{ at }}
+{% t %}A NYILATKOZATOD{% endt %}
+{% t %}Kijelentem, hogy elállok az alábbi rendelésre kötött szerződéstől.{% endt %}
+{% t %}Név:{% endt %} {{ withdrawal.name }}
+{% t %}Rendelés:{% endt %} {{ withdrawal.contract }}
+{% t %}E-mail:{% endt %} {{ withdrawal.email }}
+{% if withdrawal.note %}{% t %}Megjegyzés:{% endt %} {{ withdrawal.note }}
+{% endif %}{% t %}Beküldve:{% endt %} {{ at }}
 
-MI TÖRTÉNIK MOST?
-Átnézzük a rendelésedet, és e-mailben megírjuk, mekkora összeg jár vissza. Ha már fizettél, a visszajáró összeget az elállástól számított 14 napon belül visszautaljuk.
+{% t %}MI TÖRTÉNIK MOST?{% endt %}
+{% t %}Átnézzük a rendelésedet, és e-mailben megírjuk, mekkora összeg jár vissza. Ha már fizettél, a visszajáró összeget az elállástól számított 14 napon belül visszautaljuk.{% endt %}
 
-Ha nem te küldted a nyilatkozatot, írj a lenti címre.
+{% t %}Ha nem te küldted a nyilatkozatot, írj a lenti címre.{% endt %}
 
-Ez egy automatikus levél, kérjük, erre ne válaszolj. Kérdésed van? Írj ide: {{ reply_to }}
+{% t %}Ez egy automatikus levél, kérjük, erre ne válaszolj. Kérdésed van? Írj ide:{% endt %} {{ reply_to }}
 
 Merengő
-Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.
-{{ site }}
+{% t %}Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.{% endt %}
+{{ home }}
 {% endautoescape %}

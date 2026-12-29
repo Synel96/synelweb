@@ -301,6 +301,8 @@ MERENGO_REPLY_TO = os.getenv("MERENGO_REPLY_TO", "info@synelweb.hu")
 MERENGO_BANK_HOLDER = os.getenv("MERENGO_BANK_HOLDER", "Németh Szilveszter")
 MERENGO_BANK_ACCOUNT = os.getenv("MERENGO_BANK_ACCOUNT", "")
 MERENGO_BANK_NAME = os.getenv("MERENGO_BANK_NAME", "")
+# Needed to transfer from abroad; the IBAN is worked out from the account number.
+MERENGO_BANK_BIC = os.getenv("MERENGO_BANK_BIC", "")
 MERENGO_SITE_URL = os.getenv("MERENGO_SITE_URL", "https://merengo.eu").rstrip("/")
 
 # --- Card payments (Stripe, see payments/README.md) ---

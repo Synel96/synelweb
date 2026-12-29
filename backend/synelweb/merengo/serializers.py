@@ -60,6 +60,11 @@ class ExtensionSerializer(serializers.Serializer):
     until = serializers.DateTimeField()
 
 
+class DeleteSerializer(serializers.Serializer):
+    note = serializers.CharField(max_length=2_000, required=False, allow_blank=True, default="")
+    letter = serializers.BooleanField(required=False, default=True)
+
+
 class SubmitSerializer(serializers.ModelSerializer):
     neededBy = serializers.DateField(source="needed_by", required=False, allow_null=True)
     sceneIdea = serializers.CharField(
@@ -103,6 +108,7 @@ class SubmitSerializer(serializers.ModelSerializer):
             "earlyStart",
             "consent",
             "reference",
+            "language",
             "prices",
             "files",
         ]
@@ -136,5 +142,5 @@ class SubmitSerializer(serializers.ModelSerializer):
 class WithdrawalSerializer(serializers.ModelSerializer):
     class Meta:
         model = Withdrawal
-        fields = ["name", "email", "contract", "note"]
+        fields = ["name", "email", "contract", "note", "language"]
         extra_kwargs = {"name": {"min_length": 2}, "note": {"max_length": 2_000}}

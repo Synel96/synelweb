@@ -1,6 +1,6 @@
 """The decorated cards with the QR code of a gift.
 
-The pictures in cards/ have everything but the dots of the code; they are drawn by
+The pictures in cards/<language>/ have everything but the dots of the code; they are drawn by
 `npm run qr -- templates <folder>` of merengo.eu, for a code of SIZE × SIZE.
 """
 
@@ -22,9 +22,9 @@ HOLE = int(SIZE * 0.11)
 FINE = 4  # drawn this much bigger, for smooth edges
 
 
-def draw(card, url):
+def draw(card, url, language="hu"):
     card = card if card in Order.Card.values else Order.Card.OTHER
-    picture = Image.open(FOLDER / f"{card}.png").convert("RGB")
+    picture = Image.open(FOLDER / language / f"{card}.png").convert("RGB")
     unit = PANEL[2] * SCALE / (SIZE + 2 * QUIET)
     left, top = PANEL[0] * SCALE + QUIET * unit, PANEL[1] * SCALE + QUIET * unit
     # The three big squares are in the picture already, in the colour of this card.

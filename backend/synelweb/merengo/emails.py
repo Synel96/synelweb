@@ -1,8 +1,11 @@
 """The e-mails that customers of merengo.eu get, from its own mailbox.
 
-Each is a pair of templates in templates/merengo/mail/: HTML and plain text.
+Each is a pair of templates in templates/merengo/mail/: HTML and plain text, in the
+language they ordered in (see translations.py).
 """
 
+import math
+import re
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,14 +15,26 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from packages.models import ExchangeRate
+
 from . import cards
 from .models import Order
-from .prices import EXTENSION_PER_YEAR, forints, price_text
+from .prices import EXTENSION_PER_YEAR, forints
+from .translations import translate
 
 BUDAPEST = ZoneInfo("Europe/Budapest")
 # How long an offer stands; the terms on merengo.eu say the same.
 PAY_DAYS = 8
-MONTHS = "január február március április május június július augusztus szeptember október november december".split()
+MONTHS = {
+    "hu": "január február március április május június július augusztus szeptember október november december".split(),
+    "en": "January February March April May June July August September October November December".split(),
+    "de": "Januar Februar März April Mai Juni Juli August September Oktober November Dezember".split(),
+}
+PAGES = {
+    "home": {"hu": "", "en": "/en", "de": "/de"},
+    "terms": {"hu": "/aszf", "en": "/en/terms", "de": "/de/agb"},
+    "payment": {"hu": "/fizetes", "en": "/en/payment", "de": "/de/bezahlen"},
+}
 
 # Pictures on merengo.eu; a scene of their own has none yet.
 SCENE_IMAGES = {
@@ -41,25 +56,67 @@ STEPS = [
 ]
 
 
-def day(date):
-    return f"{date.year}. {MONTHS[date.month - 1]} {date.day}."
+def day(date, language="hu"):
+    month = MONTHS[language][date.month - 1]
+    if language == "hu":
+        return f"{date.year}. {month} {date.day}."
+    return f"{date.day}{'.' if language == 'de' else ''} {month} {date.year}"
 
 
-def moment(at):
+def moment(at, language="hu"):
     local = at.astimezone(BUDAPEST)
-    return f"{day(local)} {local:%H:%M:%S}"
+    return f"{day(local, language)} {local:%H:%M:%S}" + ("" if language == "hu" else f" ({local:%Z})")
+
+
+def counted(language, number, text):
+    """`text` with {n}; translated on its own for one."""
+    return translate(language, text.replace("{n}", "1") if number == 1 else text).format(n=number)
+
+
+def _line(language, name):
+    """A line of the price, which is saved in Hungarian (see prices.py): "2 kisállat"."""
+    number, rest = re.fullmatch(r"(?:(\d+) )?(.+)", name).groups()
+    return counted(language, int(number), "{n} " + rest) if number else translate(language, rest)
+
+
+def _lines(order):
+    return [(_line(order.language, line["name"]), forints(line["amount"])) for line in order.price.get("lines", [])]
+
+
+def total(language, amount):
+    """In forints; abroad also what that is about, as the site shows it (src/currency.ts there)."""
+    code, sign = {"en": ("USD", "${}"), "de": ("EUR", "{} €")}.get(language, ("", ""))
+    rate = code and ExchangeRate.objects.filter(target_currency=code).first()
+    if not rate:
+        return forints(amount)
+    return f"{forints(amount)} (≈ {sign.format(math.ceil(amount * rate.rate))})"
+
+
+def iban(account):
+    """The international form of a Hungarian account number."""
+    digits = re.sub(r"\D", "", account)
+    if account[:2].isalpha() or len(digits) not in (16, 24):
+        return account
+    digits = digits.ljust(24, "0")
+    # HU00 moved to the end, with the letters as numbers
+    check = 98 - int(digits + "173000") % 97
+    whole = f"HU{check:02}{digits}"
+    return " ".join(whole[i : i + 4] for i in range(0, len(whole), 4))
 
 
 def is_configured():
     return bool(settings.EMAIL_HOST and settings.MERENGO_EMAIL_USER and settings.MERENGO_EMAIL_PASSWORD)
 
 
-def _send(template, subject, to, context, attachments=()):
+def _send(template, subject, to, context, attachments=(), language="hu"):
     if not is_configured():
         return False
     context = {
         "subject": subject,
+        "language": language,
         "site": settings.MERENGO_SITE_URL,
+        "home": settings.MERENGO_SITE_URL + PAGES["home"][language],
+        "terms": settings.MERENGO_SITE_URL + PAGES["terms"][language],
         "reply_to": settings.MERENGO_REPLY_TO,
         **context,
     }
@@ -80,49 +137,77 @@ def _send(template, subject, to, context, attachments=()):
     return message.send(fail_silently=False) == 1
 
 
+def _write(order, template, subject, context, attachments=()):
+    subject = translate(order.language, subject).format(number=order.number)
+    return _send(template, subject, order.email, {"order": order, **context}, attachments, order.language)
+
+
 def _details(order):
     """What they ordered, in short; their stories and the letter stay out of the mail."""
+    language = order.language
     names = [figure["name"] for figure in order.figures]
     own = order.files.filter(kind="audio").count()
     free = bool(order.scene_music) + sum(bool(place.get("music")) for place in order.places)
-    music = [f"{own} saját"] * bool(own) + [f"{free} jogdíjmentes"] * bool(free)
+    music = [counted(language, own, "{n} saját")] * bool(own) + [counted(language, free, "{n} jogdíjmentes")] * bool(free)
     rows = [
-        ("Alkalom", order.get_occasion_display()),
+        ("Alkalom", order.occasion and translate(language, order.get_occasion_display())),
         ("Kinek szól", order.recipient),
-        ("Fő helyszín", "Egyedi helyszín" if order.scene == Order.Scene.CUSTOM else order.get_scene_display()),
+        ("Fő helyszín", _scene(order)),
         ("Felirat fölötte", order.scene_title),
         ("További helyszínek", ", ".join(place["title"] for place in order.places)),
         ("3D modellek", ", ".join(names)),
         ("Zene", ", ".join(music)),
-        ("QR-kártya", order.get_card_display()),
-        ("Mikorra kell", day(order.needed_by) if order.needed_by else ""),
+        ("QR-kártya", order.card and translate(language, order.get_card_display())),
+        ("Mikorra kell", day(order.needed_by, language) if order.needed_by else ""),
     ]
-    return [row for row in rows if row[1]]
+    return [(translate(language, label), value) for label, value in rows if value]
 
 
-def confirmation(order):
-    """The subject and the context of the e-mail about an order that has arrived."""
+def _scene(order):
+    if not order.scene:
+        return ""
+    name = "Egyedi helyszín" if order.scene == Order.Scene.CUSTOM else order.get_scene_display()
+    return translate(order.language, name)
+
+
+def scene_image(order):
     image = SCENE_IMAGES.get(order.scene)
-    return f"Megkaptuk a rendelésed ({order.number})", {
-        "order": order,
-        "steps": STEPS,
-        "scene_image": settings.MERENGO_SITE_URL + image if image else "",
-        "details": _details(order),
-        "lines": [(line["name"], forints(line["amount"])) for line in order.price.get("lines", [])],
-        "total": price_text(order.price),
-    }
+    if not image:
+        return ""
+    if order.language != "hu":
+        image = image.replace("/minta/", f"/minta/{order.language}/")
+    return settings.MERENGO_SITE_URL + image
 
 
 def send_confirmation(order):
-    subject, context = confirmation(order)
-    return _send("order", subject, order.email, context)
+    price = order.price
+    whole = price and total(order.language, price["total"])
+    if whole and price["atLeast"]:
+        whole = translate(order.language, "{price}-tól").format(price=whole)
+    context = {
+        "steps": [[translate(order.language, text) for text in step] for step in STEPS],
+        "scene_image": scene_image(order),
+        "scene_name": _scene(order),
+        "details": _details(order),
+        "lines": _lines(order),
+        "total": whole,
+    }
+    return _write(order, "order", "Megkaptuk a rendelésed ({number})", context)
 
 
-def _terms():
-    """The general terms as a file: the contract has to be confirmed together with them."""
-    response = requests.get(f"{settings.MERENGO_SITE_URL}/aszf.pdf", timeout=10)
-    response.raise_for_status()
-    return "merengo-aszf.pdf", response.content, "application/pdf"
+def _terms(language):
+    """The general terms as files: the contract has to be confirmed together with them.
+
+    Translated too, but it is the Hungarian version that counts."""
+    files = [("aszf.pdf", "merengo-aszf.pdf")]
+    if language != "hu":
+        files.insert(0, (f"aszf-{language}.pdf", {"en": "merengo-terms.pdf", "de": "merengo-agb.pdf"}[language]))
+    attachments = []
+    for file, name in files:
+        response = requests.get(f"{settings.MERENGO_SITE_URL}/{file}", timeout=10)
+        response.raise_for_status()
+        attachments.append((name, response.content, "application/pdf"))
+    return attachments
 
 
 def billing_lines(order):
@@ -133,97 +218,97 @@ def billing_lines(order):
     if billing["country"] != "Magyarország":
         lines.append(billing["country"])
     if billing["taxNumber"]:
-        lines.append(f"Adószám: {billing['taxNumber']}")
+        lines.append(f"{translate(order.language, 'Adószám')}: {billing['taxNumber']}")
     return lines
 
 
-def ready(order):
+def ready(order, language=None):
     start = "a fizetés beérkezése után" if order.early_start else "a fizetéstől számított 14 nap letelte után"
-    return f"{start} {order.work_days} munkanapon belül"
+    return counted(language or order.language, order.work_days, start + " {n} munkanapon belül")
 
 
-def offer(order, note="", card=""):
-    """The subject and the context of the e-mail that accepts an order and asks for its price.
+def send_offer(order, note="", card=""):
+    """Accepts an order and asks for its price.
 
     `card`: the link to pay it by card, if they can."""
-    price = order.price
-    shown = [(line["name"], forints(line["amount"])) for line in price.get("lines", [])]
+    language = order.language
+    abroad = language != "hu"
     account = settings.MERENGO_BANK_ACCOUNT
     transfer = [
         ("Kedvezményezett", settings.MERENGO_BANK_HOLDER),
-        ("Számlaszám", account),
+        ("Számlaszám", iban(account) if abroad else account),
+        ("BIC", settings.MERENGO_BANK_BIC if abroad else ""),
         ("Bank", settings.MERENGO_BANK_NAME),
         ("Összeg", forints(order.final_price)),
         ("Közlemény", order.number),
     ]
-    return f"Elfogadtuk a rendelésed, így fizethetsz ({order.number})", {
-        "order": order,
+    context = {
         "note": note,
         "card": card,
         # Only while they still add up to the price
-        "lines": shown if price.get("total") == order.final_price else [],
-        "total": forints(order.final_price),
+        "lines": _lines(order) if order.price.get("total") == order.final_price else [],
+        "total": total(language, order.final_price),
         "ready": ready(order),
-        "transfer": [row for row in transfer if row[1]],
-        "pay_by": day((timezone.now() + timedelta(days=PAY_DAYS)).astimezone(BUDAPEST)),
+        "transfer": [(label if label == "BIC" else translate(language, label), value) for label, value in transfer if value],
+        "pay_by": day((timezone.now() + timedelta(days=PAY_DAYS)).astimezone(BUDAPEST), language),
         "billing": billing_lines(order),
     }
-
-
-def send_offer(order, note="", card=""):
-    subject, context = offer(order, note, card)
-    return _send("offer", subject, order.email, context)
+    return _write(order, "offer", "Elfogadtuk a rendelésed, így fizethetsz ({number})", context)
 
 
 def send_paid(order):
     """The confirmation of the contract, with the terms and their request to start early."""
     context = {
-        "order": order,
         "total": forints(order.final_price),
-        "paid_on": day(order.paid_at.astimezone(BUDAPEST)),
+        "paid_on": day(order.paid_at.astimezone(BUDAPEST), order.language),
         "ready": ready(order),
         "details": _details(order),
     }
-    subject = f"Megérkezett a fizetésed ({order.number})"
-    return _send("paid", subject, order.email, context, [_terms()])
+    return _write(order, "paid", "Megérkezett a fizetésed ({number})", context, _terms(order.language))
+
+
+def _until(order):
+    return day(order.online_until().astimezone(BUDAPEST), order.language)
 
 
 def send_gift(order, note=""):
     """The finished gift: its address, its password, and the card with the code of the address."""
     gift = order.gift
     context = {
-        "order": order,
         "gift": gift,
         "note": note,
-        "until": day(order.online_until().astimezone(BUDAPEST)),
+        "until": _until(order),
         "fee": forints(EXTENSION_PER_YEAR),
     }
-    card = cards.draw(order.card, gift.url)
+    card = cards.draw(order.card, gift.url, order.language)
+    name = {"hu": "merengo-qr-kartya", "en": "merengo-qr-card", "de": "merengo-qr-karte"}[order.language]
     attachments = [
-        ("merengo-qr-kartya.png", cards.png(card), "image/png"),
-        ("merengo-qr-kartya-nyomtatashoz.pdf", cards.pdf(card), "application/pdf"),
+        (f"{name}.png", cards.png(card), "image/png"),
+        (f"{name}-a4.pdf", cards.pdf(card), "application/pdf"),
     ]
-    return _send("gift", f"Elkészült az emléked ({order.number})", order.email, context, attachments)
+    return _write(order, "gift", "Elkészült az emléked ({number})", context, attachments)
 
 
 def send_expiry(order):
     """The two years are nearly over; `online_until` is worked out as if it had been sent now."""
-    context = {
-        "order": order,
-        "until": day(order.online_until().astimezone(BUDAPEST)),
-        "fee": forints(EXTENSION_PER_YEAR),
-    }
-    return _send("expiry", f"Hamarosan lejár az emléked ({order.number})", order.email, context)
+    context = {"until": _until(order), "fee": forints(EXTENSION_PER_YEAR)}
+    return _write(order, "expiry", "Hamarosan lejár az emléked ({number})", context)
 
 
 def send_extension(order, note=""):
-    context = {"order": order, "note": note, "until": day(order.online_until().astimezone(BUDAPEST))}
-    return _send("extension", f"Meghosszabbítottuk az emléked ({order.number})", order.email, context)
+    return _write(order, "extension", "Meghosszabbítottuk az emléked ({number})", {"note": note, "until": _until(order)})
+
+
+def send_deleted(order, note=""):
+    context = {"note": note, "paid": forints(order.final_price) if order.paid_at else ""}
+    return _write(order, "deleted", "Töröltük a rendelésed ({number})", context)
 
 
 def send_receipt(withdrawal):
-    context = {"withdrawal": withdrawal, "at": moment(withdrawal.created_at)}
-    sent = _send("withdrawal", "Megkaptuk az elállásodat", withdrawal.email, context)
+    language = withdrawal.language
+    context = {"withdrawal": withdrawal, "at": moment(withdrawal.created_at, language)}
+    subject = translate(language, "Megkaptuk az elállásodat")
+    sent = _send("withdrawal", subject, withdrawal.email, context, language=language)
     if sent:
         withdrawal.receipt_sent_at = timezone.now()
         withdrawal.save(update_fields=["receipt_sent_at"])
