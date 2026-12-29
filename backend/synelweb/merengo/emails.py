@@ -223,8 +223,7 @@ def billing_lines(order):
 
 
 def ready(order, language=None):
-    start = "a fizetés beérkezése után" if order.early_start else "a fizetéstől számított 14 nap letelte után"
-    return counted(language or order.language, order.work_days, start + " {n} munkanapon belül")
+    return counted(language or order.language, order.work_days, "a fizetés beérkezése után {n} munkanapon belül")
 
 
 def send_offer(order, note="", card=""):

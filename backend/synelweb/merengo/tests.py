@@ -1004,6 +1004,18 @@ class LanguageTests(TestCase):
         self.assertIn("Számlaszám: 11773016-11111018-00000000", mail.outbox[1].body)
         self.assertNotRegex(mail.outbox[1].body, "≈|BIC")
 
+    def test_the_work_starts_with_the_payment_either_way(self):
+        for early in (True, False):
+            order = self.order("hu", early_start=early)
+            self.assertEqual(emails.ready(order), "a fizetés beérkezése után 3 munkanapon belül")
+            emails.send_offer(order)
+            emails.send_paid(order)
+        for letter in mail.outbox:
+            for text in (letter.body, letter.alternatives[0][0]):
+                self.assertIn("nekikezdünk", text)
+                self.assertNotIn("letelte", text)
+                self.assertIn("A Merengő csapata", text)
+
     def test_the_terms_come_translated_and_in_hungarian(self):
         emails.send_paid(self.order("en"))
         names = [attachment[0] for attachment in mail.outbox[0].attachments]

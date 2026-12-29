@@ -9,13 +9,13 @@
 {% for label, value in details %}{{ label }}: {{ value }}
 {% endfor %}
 {% t %}ELÁLLÁS{% endt %}
-{% if order.early_start %}{% t %}Kérted, hogy a fizetés beérkezése után kezdjük el a munkát. Tudomásul vetted, hogy a 14 napos elállási jogod is ekkor kezdődik, ezért a munka már ez alatt az idő alatt folyik. Ha a munka megkezdése után mondod le, az addig elvégzett munkával arányos díjat ki kell fizetned, az emlék átadása után pedig az elállási jogodat elveszíted.{% endt %}{% else %}{% t %}Nem kérted, hogy a fizetés után rögtön nekikezdjünk, ezért a munka a 14 napos elállási határidő letelte után indul. Ha mégis hamarabb szeretnéd, írj nekünk.{% endt %}{% endif %}
+{% if order.early_start %}{% t %}Ahogy kérted, a fizetés beérkezése után nekikezdünk. Az emlék átadásáig, de legfeljebb a fizetéstől számított 14 napig indoklás nélkül lemondhatod: ilyenkor visszautaljuk az összeget, és csak az addig elvégzett munka díját vonjuk le. Az átadás után már nem lehet elállni, ezt a rendeléskor tudomásul vetted.{% endt %}{% else %}{% t %}A fizetés beérkezése után nekikezdünk. A fizetéstől számított 14 napon belül indoklás nélkül elállhatsz, és visszautaljuk a befizetett összeget.{% endt %}{% endif %}
 
 {% t %}Az Általános Szerződési Feltételeket mellékeltük. A számlát külön küldjük.{% endt %}
 
 {% t %}Ez egy automatikus levél, kérjük, erre ne válaszolj. Kérdésed van? Írj ide:{% endt %} {{ reply_to }}
 
-Merengő
+{% t %}A Merengő csapata{% endt %}
 {% t %}Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.{% endt %}
 {{ home }}
 {% endautoescape %}

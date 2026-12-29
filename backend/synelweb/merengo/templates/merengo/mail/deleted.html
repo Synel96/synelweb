@@ -8,5 +8,5 @@
                 <p style="margin:0 0 16px;">{{ note|linebreaksbr }}</p>{% endif %}
                 <p style="margin:0 0 16px;">{% if paid %}{% t %}A befizetett <strong style="white-space:nowrap;">{{ paid }}</strong> visszatérítéséről külön írunk. Ha már kaptál tőlünk számlát, azt a törvény szerint megőrizzük.{% endt %}{% else %}{% t %}Fizetned nem kell. Ha korábban kaptál tőlünk fizetési adatokat, kérjük, már ne utalj.{% endt %}{% endif %}</p>
                 <p style="margin:0 0 16px;">{% t %}Ha nem számítottál erre, írj ide:{% endt %} <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
-                <p style="margin:20px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:20px;">Merengő</p>
+                <p style="margin:20px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:20px;">{% t %}A Merengő csapata{% endt %}</p>
 {% endblock %}

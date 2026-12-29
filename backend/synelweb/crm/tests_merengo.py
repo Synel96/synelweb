@@ -174,7 +174,7 @@ class OfferTests(MerengoTestCase):
                 "Szép képek!",
                 "12345678-1-08",
                 "fizetési kötelezettséggel jár",
-                "a 14 napos elállási jogod is ekkor kezdődik",
+                "a fizetés beérkezése után nekikezdünk",
             ):
                 self.assertIn(part, text)
         self.assertIn("Teszt &lt;Kft.&gt;", letter.alternatives[0][0])

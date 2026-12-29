@@ -92,7 +92,7 @@ helyett IBAN megy, ezt a szerver számolja ki; a BIC-et a `MERENGO_BANK_BIC` adj
 
 A számlaszám nélkül (`MERENGO_BANK_ACCOUNT`) nem lehet elfogadni. Továbbiak: `MERENGO_BANK_HOLDER`,
 `MERENGO_BANK_NAME`. A számlázási adatok (`billing`), a fizetés módja (`payment`) és az azonnali kezdés
-kérése (`earlyStart`) az űrlappal érkeznek, de nem kötelezők. A számlát kézzel kell kiállítani.
+kérése (`earlyStart`) az űrlappal érkeznek; a kezdés kérését az űrlap megköveteli, az API nem. A számlát kézzel kell kiállítani.
 
 ### Kártyával
 
