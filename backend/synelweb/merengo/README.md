@@ -134,6 +134,9 @@ A CRM „Merengő” oldala az `addon:merengo:orders` gyűjteményből olvas (`c
 - `GET /crm-api/merengo/files/<id>/preview/`: kisebb JPG, illetve MP3, a szerveren át (a zene
   tekerhető). A Cloudinary-cím, amiről olvas, nem jár le, ezért nem kerülhet a böngészőbe.
 - `POST /crm-api/merengo/files/<id>/link/`: az eredeti fájl linkje, 10 percig él.
+- `GET /crm-api/merengo/orders/<id>/package/`: minden, ami a munkához kell, egy ZIP-ben (`package.py`): leírás, és az
+  eredeti fájlok helyszínenként, szereplőnként külön mappában. Elérhetőség és számlázási adat nincs benne.
+- `GET /crm-api/merengo/orders/<id>/brief/`: ugyanez a leírás szövegként, másoláshoz.
 
 ## Prices and music
 

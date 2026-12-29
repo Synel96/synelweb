@@ -63,6 +63,8 @@ class ExtensionSerializer(serializers.Serializer):
 class DeleteSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=2_000, required=False, allow_blank=True, default="")
     letter = serializers.BooleanField(required=False, default=True)
+    # Said to be known: the memory they have got stops working.
+    delivered = serializers.BooleanField(required=False, default=False)
 
 
 class SubmitSerializer(serializers.ModelSerializer):

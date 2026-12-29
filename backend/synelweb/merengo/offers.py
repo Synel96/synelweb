@@ -188,17 +188,18 @@ class DeleteView(OrderActionView):
     permission_classes = [MayDeleteOrders]
 
     def post(self, request, pk):
-        """Deleted only once the letter has gone out, unless `letter` is false."""
+        """Deleted only once the letter has gone out, unless `letter` is false.
+
+        One handed over needs `delivered` too, and gets no letter: that says it will not be made."""
         serializer = DeleteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         with transaction.atomic():
             order = self.order(pk)
             if order.status == Order.Status.DELIVERED:
-                return refused(
-                    "Átadott rendelést nem lehet törölni, mert az emléke még elérhető. "
-                    "Ha tényleg törölnéd, állítsd előbb „Lemondva” állapotra!"
-                )
+                if not data["delivered"]:
+                    return refused("Ez az emlék már a vevőnél van. A törléssel nála sem nyílik meg többé.")
+                data["letter"] = False
             if data["letter"] and not self.tell(order, data["note"]):
                 return refused("A levelet nem sikerült elküldeni, ezért a rendelés megmaradt.", 502)
             record_id = f"mo-{order.pk}"

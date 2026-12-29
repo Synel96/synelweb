@@ -1,3 +1,5 @@
+import io
+import zipfile
 from unittest import mock
 
 import requests
@@ -522,6 +524,8 @@ class DeleteTests(MerengoTestCase):
         Order.objects.filter(pk=self.order.pk).update(status="delivered", finished_at=timezone.now())
         self.assertEqual(self.delete().status_code, 409)
         self.assertTrue(self.exists())
+        self.assertEqual(self.delete(delivered=True).json(), {"sent": False})
+        self.assertFalse(self.exists())
         self.assertEqual(mail.outbox, [])
 
     def test_only_for_those_who_may_delete(self):
@@ -531,6 +535,63 @@ class DeleteTests(MerengoTestCase):
             self.sign_in("munkatars")
             self.assertEqual(self.delete().status_code, 403)
         self.assertTrue(self.exists())
+
+
+
+class PackageTests(MerengoTestCase):
+    def path(self, what):
+        return f"/crm-api/merengo/orders/{self.order.pk}/{what}/"
+
+    def setUp(self):
+        super().setUp()
+        OrderFile.objects.create(
+            order=self.order, kind="memory", cloud_id="merengo/a/m", name="IMG_1.HEIC", format="heic", note="Mi: a tónál/este"
+        )
+        OrderFile.objects.create(order=self.order, kind="model", cloud_id="merengo/a/b", name="b.jpg", figure=2)
+        Order.objects.filter(pk=self.order.pk).update(email="titkos@pelda.hu", phone="+361", letter="Szeretlek!")
+
+    def package(self):
+        response = self.client.get(self.path("package"), HTTP_ACCEPT="text/html")
+        self.assertIn(f"merengo-{self.order.number}.zip", response["Content-Disposition"])
+        package = zipfile.ZipFile(io.BytesIO(b"".join(response.streaming_content)))
+        self.assertIsNone(package.testzip())
+        return {name.split("/", 1)[1]: package.read(name) for name in package.namelist()}
+
+    def test_everything_in_folders(self):
+        self.sign_in()
+        with mock.patch("merengo.package.requests.get", return_value=mock.Mock(content=b"kep!")):
+            files = self.package()
+        self.assertEqual(files["01 Fő helyszín - Egyedi helyszín (felárral)/01 Mi a tónál este.heic"], b"kep!")
+        self.assertIn("02 1. helyszín - Capri/01 place", files)
+        self.assertIn("02 1. helyszín - Capri/02 zene - audio", files)
+        self.assertIn("06 Kisállat 2 - Bodri/01 b.jpg", files)
+        text = files["leiras.txt"].decode("utf-8-sig")
+        self.assertEqual(self.client.get(self.path("brief")).json(), {"text": text})
+        for part in (self.order.number, "Itt kezdődött.", "Pachelbel: Kánon", "Fehér mancsok.", "Szeretlek!", "Mi: a tónál/este"):
+            self.assertIn(part, text)
+        for private in ("titkos", "+361", "http"):
+            self.assertNotIn(private, text)
+
+    def test_what_cannot_be_fetched_is_listed(self):
+        self.sign_in()
+        with (
+            mock.patch("merengo.package.requests.get", side_effect=requests.ConnectionError),
+            self.assertLogs("merengo.package", "WARNING"),
+        ):
+            files = self.package()
+        self.assertEqual(sorted(files), ["HIANYZO FAJLOK.txt", "leiras.txt"])
+        self.assertIn("Mi a tónál este", files["HIANYZO FAJLOK.txt"].decode("utf-8-sig"))
+
+    def test_only_for_those_who_may_see_orders(self):
+        for what in ("package", "brief"):
+            self.assertEqual(self.client.get(self.path(what)).status_code, 401)
+        editor = get_user_model().objects.create_user("szerk5", password="titok-12345", is_staff=True)
+        CrmProfile.objects.update_or_create(user=editor, defaults={"role": "editor"})
+        self.sign_in("szerk5")
+        for what in ("package", "brief"):
+            self.assertEqual(self.client.get(self.path(what)).status_code, 403)
+        self.assertEqual(mail.outbox, [])
+
 
 
 @override_settings(**PAYMENT_SETTINGS)
