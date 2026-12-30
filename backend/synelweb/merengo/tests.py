@@ -311,6 +311,13 @@ class SubmitTests(OrderTestCase):
         ready = [scene for scene in Order.Scene if scene != Order.Scene.CUSTOM]
         self.assertCountEqual(SCENE_IMAGES, ready)
 
+    def test_the_jazz_and_strings(self):
+        for music in ("bar-jazz", "kavezo", "igeret", "bach-cselloszvit"):
+            self.start()
+            response = self.submit([{"id": self.add()["id"]}], sceneMusic=music)
+            self.assertEqual(response.status_code, 200, response.content)
+            cache.clear()  # the limit per visitor
+
     def test_the_music_of_the_new_scenes(self):
         for scene, music in (("anyaknapja", "brahms-bolcsodal"), ("konyha", "bach-preludium"), ("lugas", "pachelbel-kanon"), ("kertibuli", "szuletesnapi"), ("viragbolt", "pachelbel-kanon"), ("nevnap", "vivaldi-tavasz"), ("hosno", "beethoven-oromoda"), ("tulipan", "vivaldi-tavasz"), ("kandallo", "jingle-bells")):
             order = self.start()
