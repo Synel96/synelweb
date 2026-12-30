@@ -48,6 +48,8 @@ SCENE_IMAGES = {
     Order.Scene.ARBOUR: "/minta/lugas.jpg",
     Order.Scene.GARDEN_PARTY: "/minta/kertibuli.jpg",
     Order.Scene.FLOWER_SHOP: "/minta/viragbolt.jpg",
+    Order.Scene.HEROINE: "/minta/hosno.jpg",
+    Order.Scene.TULIP_FIELD: "/minta/tulipan.jpg",
     Order.Scene.FIRESIDE: "/minta/kandallo.jpg",
     Order.Scene.CHRISTMAS_TREE: "/minta/fa.jpg",
 }

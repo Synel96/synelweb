@@ -288,7 +288,7 @@ class SubmitTests(OrderTestCase):
         self.assertEqual((order.price["total"], order.extras()), (12_500, []))
 
     def test_every_occasion_has_a_card(self):
-        for occasion in ("valentin", "anyaknapja", "evfordulo", "szuletesnap", "nevnap", "karacsony", "egyeb"):
+        for occasion in ("valentin", "nonap", "anyaknapja", "evfordulo", "szuletesnap", "nevnap", "karacsony", "egyeb"):
             order = self.start()
             response = self.submit([{"id": self.add()["id"]}], occasion=occasion, card=occasion)
             self.assertEqual(response.status_code, 200, response.content)
@@ -301,7 +301,7 @@ class SubmitTests(OrderTestCase):
         self.assertCountEqual(SCENE_IMAGES, ready)
 
     def test_the_music_of_the_new_scenes(self):
-        for scene, music in (("anyaknapja", "brahms-bolcsodal"), ("konyha", "bach-preludium"), ("lugas", "pachelbel-kanon"), ("kertibuli", "szuletesnapi"), ("viragbolt", "pachelbel-kanon"), ("nevnap", "vivaldi-tavasz"), ("kandallo", "jingle-bells")):
+        for scene, music in (("anyaknapja", "brahms-bolcsodal"), ("konyha", "bach-preludium"), ("lugas", "pachelbel-kanon"), ("kertibuli", "szuletesnapi"), ("viragbolt", "pachelbel-kanon"), ("nevnap", "vivaldi-tavasz"), ("hosno", "beethoven-oromoda"), ("tulipan", "vivaldi-tavasz"), ("kandallo", "jingle-bells")):
             order = self.start()
             response = self.submit([{"id": self.add()["id"]}], scene=scene, sceneMusic=music)
             self.assertEqual(response.status_code, 200, response.content)
@@ -956,7 +956,7 @@ class LanguageTests(TestCase):
         return mail.outbox
 
     def test_no_hungarian_is_left(self):
-        own = r"Németh Szilveszter|Hajnal tér|Teszt Elek|Bocsi|Merengő|Fő tér|nevnap|valentin|anyaknapja"
+        own = r"Németh Szilveszter|Hajnal tér|Teszt Elek|Bocsi|Merengő|Fő tér|nevnap|nonap|valentin|anyaknapja"
         for language in ("en", "de"):
             mail.outbox.clear()
             letters = self.send_all(language)

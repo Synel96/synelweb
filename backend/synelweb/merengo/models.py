@@ -59,6 +59,7 @@ class Order(models.Model):
 
     class Occasion(models.TextChoices):
         VALENTINE = "valentin", "Valentin-nap"
+        WOMENS_DAY = "nonap", "Nőnap"
         MOTHERS_DAY = "anyaknapja", "Anyák napja"
         ANNIVERSARY = "evfordulo", "Évforduló"
         BIRTHDAY = "szuletesnap", "Születésnap"
@@ -79,6 +80,8 @@ class Order(models.Model):
         KITCHEN = "konyha", "Anya konyhája"
         FLOWER_WAGON = "nevnap", "Virágos szekér"
         FLOWER_SHOP = "viragbolt", "Virágbolt"
+        HEROINE = "hosno", "Szuperhősnő a tetőn"
+        TULIP_FIELD = "tulipan", "Tulipánmező"
         FIRESIDE = "kandallo", "Karácsonyi kandalló"
         CHRISTMAS_TREE = "karacsony", "Karácsonyfa"
         CUSTOM = "egyedi", "Egyedi helyszín (felárral)"
@@ -87,6 +90,7 @@ class Order(models.Model):
         """The decorated QR code card (scripts/qr-card.mjs of merengo.eu draws them)."""
 
         VALENTINE = "valentin", "Valentin-nap"
+        WOMENS_DAY = "nonap", "Nőnap"
         MOTHERS_DAY = "anyaknapja", "Anyák napja"
         ANNIVERSARY = "evfordulo", "Évforduló"
         WEDDING = "hazassag", "Házassági évforduló"
