@@ -74,6 +74,7 @@ class Order(models.Model):
         PAVILION = "evfordulo", "Lugas a tónál"
         CAKE = "szuletesnap", "Születésnapi torta"
         BUBBLE_MEADOW = "anyaknapja", "Buborékos rét"
+        KITCHEN = "konyha", "Anya konyhája"
         FLOWER_WAGON = "nevnap", "Virágos szekér"
         FIRESIDE = "kandallo", "Karácsonyi kandalló"
         CHRISTMAS_TREE = "karacsony", "Karácsonyfa"
