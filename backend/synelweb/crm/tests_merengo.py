@@ -5,6 +5,7 @@ from unittest import mock
 import requests
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.utils import timezone
 
@@ -238,6 +239,42 @@ class OfferTests(MerengoTestCase):
         self.act("invoice", sent=False)
         self.assertIsNone(self.load()[COLLECTION][0]["invoicedAt"])
 
+    def send_invoice(self, content=b"%PDF-1.7 szamla"):
+        return self.client.post(
+            f"/crm-api/merengo/orders/{self.order.pk}/invoice/",
+            {"file": SimpleUploadedFile("E-SZ-2026-1.pdf", content, "application/pdf")},
+            HTTP_X_CSRFTOKEN=self.client.cookies["csrftoken"].value,
+        )
+
+    def test_the_invoice_goes_out_as_a_letter(self):
+        self.sign_in()
+        self.offer()
+        self.assertEqual(self.send_invoice().status_code, 409)  # not paid yet
+        self.act("paid")
+        mail.outbox.clear()
+        self.assertEqual(self.send_invoice(b"<html>").status_code, 400)
+        self.assertEqual(self.send_invoice(b"%PDF-" + b"0" * 5 * 1024 * 1024).status_code, 400)
+        with (
+            mock.patch("merengo.emails._send", side_effect=OSError),
+            self.assertLogs("merengo.offers", "ERROR"),
+        ):
+            self.assertEqual(self.send_invoice().status_code, 502)
+        self.assertIsNone(self.load()[COLLECTION][0]["invoicedAt"])
+        self.assertEqual(mail.outbox, [])
+
+        self.assertEqual(self.send_invoice().json(), {"sent": True})
+        [letter] = mail.outbox
+        self.assertEqual(letter.to, ["teszt@pelda.hu"])
+        self.assertIn(self.order.number, letter.subject)
+        self.assertEqual(
+            letter.attachments[0],
+            (f"merengo-szamla-{self.order.number}.pdf", b"%PDF-1.7 szamla", "application/pdf"),
+        )
+        self.assertIsNotNone(self.load()[COLLECTION][0]["invoicedAt"])
+        # A corrected one can follow.
+        self.assertEqual(self.send_invoice().status_code, 200)
+        self.assertEqual(len(mail.outbox), 2)
+
     def test_only_for_those_who_may_edit_orders(self):
         self.assertIn(self.client.post(f"/crm-api/merengo/orders/{self.order.pk}/offer/").status_code, (401, 403))
         editor = get_user_model().objects.create_user("szerk2", password="titok-12345", is_staff=True)
@@ -245,6 +282,7 @@ class OfferTests(MerengoTestCase):
         self.sign_in("szerk2")
         self.assertEqual(self.offer().status_code, 403)
         self.assertEqual(self.act("invoice", sent=True).status_code, 403)
+        self.assertEqual(self.send_invoice().status_code, 403)
         self.assertEqual(mail.outbox, [])
 
 

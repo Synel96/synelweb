@@ -1,0 +1,10 @@
+{% extends "merengo/mail/base.html" %}
+{% load letters %}
+{% block preview %}{% t %}Mellékeltük a számlát PDF-ben.{% endt %}{% endblock %}
+{% block content %}
+                <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">{% t %}Itt a számlád{% endt %}</h1>
+                <p style="margin:0 0 16px;">{% t %}Szia, {{ order.name }}!{% endt %}</p>
+                <p style="margin:0 0 16px;">{% t %}Mellékeltük a rendelésed ({{ order.number }}) számláját PDF-ben. Már kifizetted, nincs vele teendőd.{% endt %}</p>
+                <p style="margin:0 0 16px;">{% t %}Hibás rajta valami? Írj ide a rendelésszámoddal ({{ order.number }}):{% endt %} <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>
+                <p style="margin:20px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:20px;">{% t %}A Merengő csapata{% endt %}</p>
+{% endblock %}

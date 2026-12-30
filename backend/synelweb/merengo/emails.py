@@ -272,6 +272,12 @@ def send_paid(order):
     return _write(order, "paid", "Megérkezett a fizetésed ({number})", context, _terms(order.language))
 
 
+def send_invoice(order, pdf):
+    name = {"hu": "merengo-szamla", "en": "merengo-invoice", "de": "merengo-rechnung"}[order.language]
+    attachments = [(f"{name}-{order.number}.pdf", pdf, "application/pdf")]
+    return _write(order, "invoice", "A számlád ({number})", {}, attachments)
+
+
 def _until(order):
     return day(order.online_until().astimezone(BUDAPEST), order.language)
 

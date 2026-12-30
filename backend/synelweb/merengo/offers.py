@@ -5,7 +5,8 @@
 2. paid: once the money is here. The work begins ("Készül"), and a letter says so; it
    confirms the contract, together with the terms.
    Paid by card, this happens by itself (see card.py).
-3. invoice: noted once we have sent the invoice, which is made elsewhere.
+3. invoice: made elsewhere; its PDF goes to the customer from here, or it is only noted
+   that it has been sent.
 4. extension: a delivered memory stays online for longer than its two years.
 
 Or it is deleted, with everything the customer has sent; they are told in a letter.
@@ -36,6 +37,8 @@ from .prices import forints
 from .serializers import DeleteSerializer, ExtensionSerializer, OfferSerializer
 
 logger = logging.getLogger(__name__)
+
+INVOICE_SIZE = 5 * 1024 * 1024
 
 
 class MayEditOrders(IsAdminUser):
@@ -139,8 +142,13 @@ class PaidView(OrderActionView):
 
 
 class InvoiceView(OrderActionView):
+    """The PDF is only passed on: it is kept where the invoice was made."""
+
     def post(self, request, pk):
-        """`sent`: whether the invoice has gone out; false takes back a mistaken press."""
+        """Sends `file`; or `sent` tells whether the invoice has gone out in another way,
+        and false takes back a mistaken press."""
+        if "file" in request.FILES:
+            return self.send(request.FILES["file"], pk)
         sent = request.data.get("sent") if isinstance(request.data, dict) else None
         if not isinstance(sent, bool):
             return refused("Hiányzik, hogy elment-e a számla.", 400)
@@ -154,6 +162,28 @@ class InvoiceView(OrderActionView):
             order.save(update_fields=["invoiced_at"])
         update_deal(order, f"Számla elküldve ({order.number})." if sent else f"A számla mégsem ment el ({order.number}).")
         return Response({"sent": sent})
+
+    @transaction.atomic
+    def send(self, file, pk):
+        order = self.order(pk)
+        if not order.paid_at:
+            return refused("Ezt a rendelést még nem fizették ki.")
+        if file.size > INVOICE_SIZE:
+            return refused("A számla legfeljebb 5 MB lehet.", 400)
+        pdf = file.read()
+        if not pdf.startswith(b"%PDF-"):
+            return refused("Ez nem PDF. A számlát PDF-ben töltsd fel!", 400)
+        try:
+            sent = emails.send_invoice(order, pdf)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not send the invoice of Merengő order %s", order.pk)
+            sent = False
+        if not sent:
+            return refused("A számlát nem sikerült elküldeni, ezért semmi sem változott. Próbáld újra!", 502)
+        order.invoiced_at = timezone.now()
+        order.save(update_fields=["invoiced_at"])
+        update_deal(order, f"A számla levélben elment a vevőnek ({order.number}).")
+        return Response({"sent": True})
 
 
 class ExtensionView(OrderActionView):
