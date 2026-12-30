@@ -4,7 +4,7 @@
 {% block content %}
                 <h1 class="title" style="margin:0 0 18px;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.15;font-weight:normal;color:#102a4c;">{% t %}Töröltük a rendelésed{% endt %}</h1>
                 <p style="margin:0 0 16px;">{% t %}Szia, {{ order.name }}!{% endt %}</p>
-                <p style="margin:0 0 16px;">{% t %}Töröltük a Merengőnél leadott rendelésedet ({{ order.number }}), a képeiddel, a zenéiddel és a szövegeiddel együtt. Nem készítjük el az emléket.{% endt %}</p>{% if note %}
+                <p style="margin:0 0 16px;">{% t %}Töröltük a Merengőnél leadott rendelésedet ({{ order.number }}), a fájljaiddal és a szövegeiddel együtt. Nem készítjük el az emléket.{% endt %}</p>{% if note %}
                 <p style="margin:0 0 16px;">{{ note|linebreaksbr }}</p>{% endif %}
                 <p style="margin:0 0 16px;">{% if paid %}{% t %}A befizetett <strong style="white-space:nowrap;">{{ paid }}</strong> visszatérítéséről külön írunk. Ha már kaptál tőlünk számlát, azt a törvény szerint megőrizzük.{% endt %}{% else %}{% t %}Fizetned nem kell. Ha korábban kaptál tőlünk fizetési adatokat, kérjük, már ne utalj.{% endt %}{% endif %}</p>
                 <p style="margin:0 0 16px;">{% t %}Ha nem számítottál erre, írj ide:{% endt %} <a href="mailto:{{ reply_to }}" style="color:#855a10;">{{ reply_to }}</a></p>

@@ -102,6 +102,12 @@ class Order(models.Model):
     class Music(models.TextChoices):
         """Royalty-free music offered on merengo.eu (src/music.ts, scripts/music.py there)."""
 
+        FIRST_DANCE = "elso-tanc", "Első tánc"
+        FOREVER = "orokke", "Örökké"
+        HOMEWARD = "hazafele", "Hazafelé"
+        SUNSHINE = "napfeny", "Napfény"
+        EVENING_LIGHTS = "esti-fenyek", "Esti fények"
+        UNDER_STARS = "csillagok-alatt", "Csillagok alatt"
         BACH = "bach-preludium", "Bach: C-dúr prelúdium"
         SATIE = "satie-gymnopedie", "Satie: Gymnopédie"
         PACHELBEL = "pachelbel-kanon", "Pachelbel: Kánon"
@@ -110,6 +116,10 @@ class Order(models.Model):
         BIRTHDAY = "szuletesnapi", "Boldog születésnapot"
         LULLABY = "brahms-bolcsodal", "Brahms: Bölcsődal"
         SPRING = "vivaldi-tavasz", "Vivaldi: Tavasz"
+        ELISE = "beethoven-elise", "Beethoven: Für Elise"
+        MORNING = "grieg-reggel", "Grieg: Reggeli hangulat"
+        LARGO = "dvorak-largo", "Dvořák: Largo"
+        GREENSLEEVES = "greensleeves", "Greensleeves"
         JINGLE_BELLS = "jingle-bells", "Jingle Bells"
         SILENT_NIGHT = "csendes-ej", "Csendes éj"
 

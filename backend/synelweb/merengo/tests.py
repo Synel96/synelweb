@@ -57,7 +57,8 @@ BILLING = {
 }
 
 
-@override_settings(CLOUDINARY_STORAGE=ACCOUNT)
+# With music of their own, which earlier orders have and new ones may get again.
+@override_settings(CLOUDINARY_STORAGE=ACCOUNT, MERENGO_MAX_AUDIOS=6)
 class OrderTestCase(APITestCase):
     def setUp(self):
         cache.clear()
@@ -147,6 +148,16 @@ class UploadTests(OrderTestCase):
         upload = self.add("audio")["upload"]
         self.assertTrue(upload["url"].endswith("/video/upload"))
         self.assertNotIn("mp4", upload["fields"]["allowed_formats"])
+
+    @override_settings(MERENGO_MAX_AUDIOS=0)
+    def test_no_music_of_their_own_for_now(self):
+        self.start()
+        file = {"token": self.token, "kind": "audio", "name": "a.mp3", "size": 1}
+        response = self.post(f"{self.url}files/", file)
+        self.assertEqual((response.status_code, response.json()["code"]), (400, "too_many"))
+        image = self.add()
+        response = self.submit([{"id": image["id"]}], sceneMusic="elso-tanc")
+        self.assertEqual(response.status_code, 200, response.content)
 
     def test_nothing_works_without_the_token(self):
         self.start()
