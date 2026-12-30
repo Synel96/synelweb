@@ -963,6 +963,7 @@ class LanguageTests(TestCase):
             order.early_start = early
             emails.send_offer(order, "", card)
             emails.send_paid(order)
+        emails.send_invoice(order, b"%PDF-1.7")
         emails.send_expiry(order)
         emails.send_extension(order)
         Gift(order=order, slug=f"m-{order.pk}", key="K" * 43).renew()
@@ -978,7 +979,7 @@ class LanguageTests(TestCase):
         for language in ("en", "de"):
             mail.outbox.clear()
             letters = self.send_all(language)
-            self.assertEqual(len(letters), 12)
+            self.assertEqual(len(letters), 13)
             for letter in letters:
                 for text in (letter.subject, letter.body, letter.alternatives[0][0]):
                     self.assertNotRegex(re.sub(own, "", text), r"[őűŐŰ]|\b(és|vagy|nem|egy|hogy|számla|fizet\w*)\b")

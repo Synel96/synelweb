@@ -222,5 +222,10 @@
   "A rendelésedet már készítjük, és amint elkészült, e-mailben küldjük.": "Wir arbeiten schon an deiner Bestellung und schicken sie dir per E-Mail, sobald sie fertig ist.",
   "Nőnap": "Frauentag",
   "Szuperhősnő a tetőn": "Superheldin auf dem Dach",
-  "Tulipánmező": "Tulpenfeld"
+  "Tulipánmező": "Tulpenfeld",
+  "A számlád ({number})": "Deine Rechnung ({number})",
+  "Mellékeltük a számlát PDF-ben.": "Die Rechnung hängt als PDF an.",
+  "Itt a számlád": "Hier ist deine Rechnung",
+  "Mellékeltük a rendelésed ({{ order.number }}) számláját PDF-ben. Már kifizetted, nincs vele teendőd.": "Im Anhang findest du die Rechnung zu deiner Bestellung ({{ order.number }}) als PDF. Du hast sie schon bezahlt und musst nichts weiter tun.",
+  "Hibás rajta valami? Írj ide a rendelésszámoddal ({{ order.number }}):": "Stimmt etwas darauf nicht? Schreib uns mit deiner Bestellnummer ({{ order.number }}):"
 }

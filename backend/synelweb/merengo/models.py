@@ -183,7 +183,7 @@ class Order(models.Model):
     work_days = models.PositiveSmallIntegerField("Munkanapok a fizetés után", null=True, blank=True)
     offered_at = models.DateTimeField("Elfogadó levél elküldve", null=True, blank=True)
     paid_at = models.DateTimeField("Kifizetve", null=True, blank=True)
-    # Noted by hand in the CRM, which reminds us of it from the payment on.
+    # Sent from the CRM, or noted there by hand; it reminds us of it from the payment on.
     invoiced_at = models.DateTimeField("Számla elküldve", null=True, blank=True)
 
     consent = models.BooleanField("Adatkezelési hozzájárulás", default=False)
