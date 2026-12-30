@@ -301,12 +301,13 @@ class SubmitTests(OrderTestCase):
         self.assertCountEqual(SCENE_IMAGES, ready)
 
     def test_the_music_of_the_new_scenes(self):
-        for scene, music in (("anyaknapja", "brahms-bolcsodal"), ("konyha", "bach-preludium"), ("nevnap", "vivaldi-tavasz"), ("kandallo", "jingle-bells")):
+        for scene, music in (("anyaknapja", "brahms-bolcsodal"), ("konyha", "bach-preludium"), ("lugas", "pachelbel-kanon"), ("kertibuli", "szuletesnapi"), ("viragbolt", "pachelbel-kanon"), ("nevnap", "vivaldi-tavasz"), ("kandallo", "jingle-bells")):
             order = self.start()
             response = self.submit([{"id": self.add()["id"]}], scene=scene, sceneMusic=music)
             self.assertEqual(response.status_code, 200, response.content)
             order.refresh_from_db()
             self.assertEqual((order.scene, order.scene_music), (scene, music))
+            cache.clear()  # the limit per visitor
 
     def test_billing(self):
         order = self.start()

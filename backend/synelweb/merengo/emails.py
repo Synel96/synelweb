@@ -45,6 +45,9 @@ SCENE_IMAGES = {
     Order.Scene.BUBBLE_MEADOW: "/minta/anyaknapja.jpg",
     Order.Scene.KITCHEN: "/minta/konyha.jpg",
     Order.Scene.FLOWER_WAGON: "/minta/nevnap.jpg",
+    Order.Scene.ARBOUR: "/minta/lugas.jpg",
+    Order.Scene.GARDEN_PARTY: "/minta/kertibuli.jpg",
+    Order.Scene.FLOWER_SHOP: "/minta/viragbolt.jpg",
     Order.Scene.FIRESIDE: "/minta/kandallo.jpg",
     Order.Scene.CHRISTMAS_TREE: "/minta/fa.jpg",
 }
