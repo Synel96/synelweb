@@ -94,6 +94,22 @@ class PaymentTests(StripeMixin, TestCase):
             title="Weboldal", amount=150_000, customer_name="Teszt Elek", customer_email="teszt@pelda.hu"
         )
 
+    def test_stripe_knows_all_we_send(self):
+        """New versions of its package drop fields, and Stripe refuses those it does not know."""
+        self.checkout(self.payment)
+        params = self.sessions.all["cs_1"].params
+        item = params["line_items"][0]
+        known = stripe.params.checkout
+        for sent, kind in (
+            (params, known.SessionCreateParams),
+            (item, known.SessionCreateParamsLineItem),
+            (item["price_data"], known.SessionCreateParamsLineItemPriceData),
+            (item["price_data"]["product_data"], known.SessionCreateParamsLineItemPriceDataProductData),
+            (params["payment_intent_data"], known.SessionCreateParamsPaymentIntentData),
+        ):
+            with self.subTest(kind=kind.__name__):
+                self.assertLessEqual(set(sent), set(kind.__annotations__))
+
     def test_what_the_page_shows(self):
         data = self.client.get(f"/api/payments/{self.payment.public_id}/", secure=True).json()
         self.assertEqual((data["title"], data["amount"], data["state"]), ("Weboldal", 150_000, "open"))

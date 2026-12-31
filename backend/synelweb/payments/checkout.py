@@ -77,7 +77,7 @@ def _page_of(payment):
     known = {"payment": str(payment.public_id)}
     params = {
         "mode": "payment",
-        "payment_method_types": ["card"],  # Apple Pay and Google Pay come with it
+        "allowed_payment_method_types": ["card"],  # Apple Pay and Google Pay come with it
         "locale": source_of(payment).language(payment),
         "line_items": [
             {
