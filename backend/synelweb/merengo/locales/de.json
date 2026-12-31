@@ -38,7 +38,7 @@
   "Megkaptuk a rendelésed. Köszönjük, hogy ránk bízod az emlékeiteket.": "Wir haben deine Bestellung erhalten. Danke, dass du uns eure Erinnerungen anvertraust.",
   "Meghosszabbítottuk az emléked ({{ order.number }}). Az új lejárat:": "Wir haben deine Erinnerung verlängert ({{ order.number }}). Neues Ablaufdatum:",
   "Kijelentem, hogy elállok az alábbi rendelésre kötött szerződéstől.": "Hiermit widerrufe ich den Vertrag über die folgende Bestellung.",
-  "Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.": "Németh Szilveszter, Einzelunternehmer, Hajnal tér 14., 9400 Sopron, Ungarn",
+  "Németh Szilveszter egyéni vállalkozó, 9400 Sopron": "Németh Szilveszter, Einzelunternehmer, 9400 Sopron, Ungarn",
   "A fizetéssel elfogadod ezt az ajánlatot, és létrejön a szerződés.": "Mit der Zahlung nimmst du dieses Angebot an, und der Vertrag kommt zustande.",
   "Kimaradt valami, vagy változtatnál? Írj ide a rendelésszámoddal:": "Fehlt etwas, oder möchtest du etwas ändern? Schreib uns mit deiner Bestellnummer:",
   "Ha valamelyik adat hibás, a fizetés előtt írj a lenti címre.": "Falls eine Angabe nicht stimmt, schreib vor der Zahlung an die Adresse unten.",

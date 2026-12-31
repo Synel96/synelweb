@@ -974,8 +974,16 @@ class LanguageTests(TestCase):
         emails.send_receipt(Withdrawal.objects.create(**WITHDRAWAL, language=language))
         return mail.outbox
 
+    def test_the_street_is_only_in_the_terms(self):
+        for language in ("hu", "en", "de"):
+            mail.outbox.clear()
+            for letter in self.send_all(language):
+                for text in (letter.body, letter.alternatives[0][0]):
+                    self.assertIn("9400 Sopron", text)
+                    self.assertNotIn("Hajnal", text)
+
     def test_no_hungarian_is_left(self):
-        own = r"Németh Szilveszter|Hajnal tér|Teszt Elek|Bocsi|Merengő|Fő tér|nevnap|nonap|valentin|anyaknapja"
+        own = r"Németh Szilveszter|Teszt Elek|Bocsi|Merengő|Fő tér|nevnap|nonap|valentin|anyaknapja"
         for language in ("en", "de"):
             mail.outbox.clear()
             letters = self.send_all(language)

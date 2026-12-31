@@ -5,6 +5,6 @@
 {% t %}Ez egy automatikus levél, kérjük, erre ne válaszolj. Kérdésed van? Írj ide:{% endt %} {{ reply_to }}
 
 {% t %}A Merengő csapata{% endt %}
-{% t %}Németh Szilveszter egyéni vállalkozó, 9400 Sopron, Hajnal tér 14.{% endt %}
+{% t %}Németh Szilveszter egyéni vállalkozó, 9400 Sopron{% endt %}
 {{ home }}
 {% endautoescape %}
