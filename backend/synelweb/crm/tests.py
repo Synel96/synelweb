@@ -322,6 +322,7 @@ class ProjectTests(CrmApiTestCase):
             slug="bisztro-52",
             projectType="Weboldal",
             description={"hu": "Étterem oldala", "en": "Restaurant site", "de": ""},
+            details={"hu": "## Feladat\n\nÚj **weboldal**.", "en": "", "de": ""},
             stack=["react", "django"],
             liveUrl="https://bisztro52.hu",
             ownProject=False,
@@ -354,8 +355,12 @@ class ProjectTests(CrmApiTestCase):
         self.assertEqual(loaded["images"][0]["alt"], "Borító")
         self.assertEqual(loaded["description"]["en"], "Restaurant site")
 
+        self.assertEqual(loaded["details"]["hu"], "## Feladat\n\nÚj **weboldal**.")
+
         public = self.client.get("/api/projects/").json()[0]
         self.assertEqual(public["name"], "Bisztró 52")
+        self.assertEqual(public["slug"], "bisztro-52")
+        self.assertEqual(public["details"], {"hu": "## Feladat\n\nÚj **weboldal**.", "en": "", "de": ""})
 
     def test_unordered_project_stays_unordered(self):
         project = Project.objects.create(name="Régi", slug="regi", project_type="Web", description="")
