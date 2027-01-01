@@ -46,6 +46,7 @@ class ProjectImageSerializer(serializers.ModelSerializer):
 class ProjectSerializer(serializers.ModelSerializer):
     stack = serializers.SerializerMethodField()
     description = serializers.SerializerMethodField()
+    details = serializers.SerializerMethodField()
     lighthouseMobile = serializers.SerializerMethodField()
     lighthouseDesktop = serializers.SerializerMethodField()
     liveUrl = serializers.SerializerMethodField()
@@ -60,8 +61,10 @@ class ProjectSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "name",
+            "slug",
             "stack",
             "description",
+            "details",
             "lighthouseMobile",
             "lighthouseDesktop",
             "liveUrl",
@@ -159,6 +162,13 @@ class ProjectSerializer(serializers.ModelSerializer):
         if description is not None:
             return self._localized(description)
         return self._localized(obj.description)
+
+    def get_details(self, obj):
+        """The project page's long text (Markdown), per language; may be empty."""
+        details = self._payload(obj).get("details")
+        if isinstance(details, dict):
+            return self._localized_from(details)
+        return {"hu": "", "en": "", "de": ""}
 
     def get_lighthouseMobile(self, obj):
         payload = self._payload(obj)

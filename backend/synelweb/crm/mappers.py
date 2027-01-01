@@ -271,6 +271,8 @@ class ProjectHandler(ContentHandler):
         description = payload.get("description")
         if not isinstance(description, dict):
             description = {"hu": obj.description if not payload else ""}
+        # The long, Markdown-formatted text of the project's own page.
+        details = payload.get("details") if isinstance(payload.get("details"), dict) else {}
         stack = payload.get("stack") if isinstance(payload.get("stack"), list) else None
         logos = [s.get("logo") for s in stack if isinstance(s, dict)] if stack is not None else list(STACK)
         active = payload.get("isActive") if isinstance(payload.get("isActive"), bool) else True
@@ -287,6 +289,7 @@ class ProjectHandler(ContentHandler):
             "slug": obj.slug,
             "projectType": obj.project_type,
             "description": {lang: (description.get(lang) or "").strip() for lang in LANGS},
+            "details": {lang: (details.get(lang) or "").strip() for lang in LANGS},
             "stack": [logo for logo in logos if logo in STACK],
             **self._lighthouse(payload.get("lighthouseMobile"), "lhMobile"),
             **self._lighthouse(payload.get("lighthouseDesktop"), "lhDesktop"),
@@ -331,6 +334,7 @@ class ProjectHandler(ContentHandler):
         obj.description = json.dumps(
             {
                 "description": localized(record, "description"),
+                "details": localized(record, "details"),
                 "stack": [{"name": STACK[logo], "logo": logo} for logo in stack],
                 "lighthouseMobile": self._lighthouse_payload(record, "lhMobile", "Lighthouse mobil"),
                 "lighthouseDesktop": self._lighthouse_payload(record, "lhDesktop", "Lighthouse asztali"),
