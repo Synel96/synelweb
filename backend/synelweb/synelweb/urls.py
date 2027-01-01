@@ -22,6 +22,7 @@ from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 from django.conf import settings
 from django.conf.urls.static import static
+from crm.throttles import limited_login
 from packages.views import ExchangeRateAPIView, PackageListAPIView
 from projects.views import ProjectListAPIView
 from review.views import ReviewCreateListAPIView
@@ -41,6 +42,7 @@ schema_view = get_schema_view(
 )
 
 urlpatterns = [
+    path("admin/login/", limited_login(admin.site.login)),
     path("admin/", admin.site.urls),
     path("packages/",include("packages.urls")),
     path("review/",include("review.urls")),
@@ -63,9 +65,11 @@ urlpatterns = [
     path("crm-api/", include("crm.urls")),
 ]
 
-urlpatterns += [
-    path("swagger/", schema_view.with_ui("swagger", cache_timeout=0), name="schema-swagger-ui"),
-    path("redoc/", schema_view.with_ui("redoc", cache_timeout=0), name="schema-redoc"),
-]
+# The description of the API, for development only.
+if settings.DEBUG:
+    urlpatterns += [
+        path("swagger/", schema_view.with_ui("swagger", cache_timeout=0), name="schema-swagger-ui"),
+        path("redoc/", schema_view.with_ui("redoc", cache_timeout=0), name="schema-redoc"),
+    ]
 
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

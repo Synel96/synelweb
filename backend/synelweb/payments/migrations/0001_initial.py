@@ -126,7 +126,7 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="payment",
             constraint=models.CheckConstraint(
-                check=models.Q(("amount__gte", 175)), name="payment_amount_at_least_175"
+                condition=models.Q(("amount__gte", 175)), name="payment_amount_at_least_175"
             ),
         ),
     ]

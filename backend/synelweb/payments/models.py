@@ -54,7 +54,7 @@ class Payment(models.Model):
         verbose_name_plural = "Fizetések"
         constraints = [
             # Stripe takes no less than 175 Ft.
-            models.CheckConstraint(check=Q(amount__gte=175), name="payment_amount_at_least_175"),
+            models.CheckConstraint(condition=Q(amount__gte=175), name="payment_amount_at_least_175"),
         ]
 
     def __str__(self):

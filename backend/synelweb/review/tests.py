@@ -1,6 +1,7 @@
 from unittest import mock
 
 from django.contrib.admin.sites import AdminSite
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
@@ -75,3 +76,16 @@ class ApproveReviewsActionTest(TestCase):
         self.admin.approve_reviews(request=None, queryset=queryset)
 
         mock_trigger.assert_not_called()
+
+
+class ReviewLimitTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_only_sending_reviews_is_limited(self):
+        url = reverse("review-list")
+        review = {"name": "Teszt Elek", "email": "teszt@pelda.hu", "rating": 5, "comment": "Jó!"}
+        sent = [self.client.post(url, review, format="json", secure=True) for _ in range(6)]
+        self.assertEqual([response.status_code for response in sent], [201] * 5 + [429])
+        self.assertEqual(self.client.get(url, secure=True).status_code, 200)

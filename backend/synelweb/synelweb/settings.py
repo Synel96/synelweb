@@ -63,8 +63,6 @@ CLOUDINARY_URL = os.getenv("CLOUDINARY_URL")
 if not CLOUDINARY_URL and not os.getenv("SKIP_CLOUDINARY_CHECK"):
     raise RuntimeError("CLOUDINARY_URL is required for media storage. Set CLOUDINARY_URL in the environment.")
 
-# Use cloudinary storage for all media files
-DEFAULT_FILE_STORAGE = "cloudinary_storage.storage.MediaCloudinaryStorage"
 
 # Parse CLOUDINARY_URL (format: cloudinary://API_KEY:API_SECRET@CLOUD_NAME)
 parsed_cloud = urlparse(CLOUDINARY_URL)
@@ -176,8 +174,12 @@ USE_TZ = True
 # --- Static / Media ---
 STATIC_URL = "/static/"
 STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
-# Use CompressedStaticFilesStorage instead of Manifest version to avoid strict mode errors
-STATICFILES_STORAGE = "whitenoise.storage.CompressedStaticFilesStorage"
+STORAGES = {
+    # All media files are at Cloudinary.
+    "default": {"BACKEND": "cloudinary_storage.storage.MediaCloudinaryStorage"},
+    # Compressed instead of the Manifest version, to avoid strict mode errors.
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
 
 # --- CORS / CSRF ---
 CORS_ALLOWED_ORIGINS = [
@@ -320,6 +322,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         # Per IP: enough for someone fixing a typo, not for a spam run.
         "quote_requests": os.getenv("QUOTE_THROTTLE_RATE", "5/hour"),
+        # A review waits for approval, but it must not flood the list either.
+        "reviews": os.getenv("REVIEW_THROTTLE_RATE", "5/hour"),
         # Starting a Merengő order: per visitor, and for everyone together.
         "merengo_orders": os.getenv("MERENGO_ORDER_RATE", "5/hour"),
         "merengo_orders_global": os.getenv("MERENGO_ORDER_GLOBAL_RATE", "30/day"),
@@ -338,11 +342,11 @@ REST_FRAMEWORK = {
         # ceiling for everyone together.
         "site_check_explain": os.getenv("SITE_CHECK_EXPLAIN_RATE", "6/min"),
         "site_check_explain_global": os.getenv("SITE_CHECK_EXPLAIN_GLOBAL_RATE", "200/day"),
-        # CRM sign-in attempts per IP.
         # Syna, the site's AI assistant: every question is a Gemini call.
         "assistant_burst": os.getenv("ASSISTANT_BURST_RATE", "8/min"),
         "assistant_daily": os.getenv("ASSISTANT_DAILY_RATE", "40/day"),
         "assistant_global": os.getenv("ASSISTANT_GLOBAL_RATE", "400/day"),
+        # Sign-in attempts per IP, at the CRM and at the admin together.
         "crm_login": os.getenv("CRM_LOGIN_THROTTLE_RATE", "10/hour"),
         "crm_push_test": os.getenv("CRM_PUSH_TEST_THROTTLE_RATE", "10/hour"),
         "crm_invite": os.getenv("CRM_INVITE_THROTTLE_RATE", "30/hour"),

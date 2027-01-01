@@ -33,6 +33,7 @@ from core.deploy_hooks import trigger_vercel_deploy
 from .handlers import GenericHandler, RecordError
 from .mappers import MAPPED
 from .quotes import import_pending_quotes
+from .throttles import LoginThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -154,8 +155,7 @@ class SessionView(APIView):
 class LoginView(APIView):
     authentication_classes = [CrmSessionAuthentication]
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "crm_login"
+    throttle_classes = [LoginThrottle]
 
     def post(self, request):
         enforce_csrf(request)
