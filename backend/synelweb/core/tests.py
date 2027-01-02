@@ -24,12 +24,38 @@ class TriggerVercelDeployTests(TestCase):
             "https://api.vercel.com/v1/integrations/deploy/test", timeout=10
         )
 
+    @mock.patch("core.deploy_hooks.threading.Timer")
     @mock.patch("core.deploy_hooks.threading.Thread")
-    def test_debounces_rapid_calls(self, mock_thread):
+    def test_debounces_rapid_calls(self, mock_thread, mock_timer):
         trigger_vercel_deploy("first")
         trigger_vercel_deploy("second")
 
         self.assertEqual(mock_thread.call_count, 1)
+
+    @mock.patch("core.deploy_hooks.requests.post")
+    @mock.patch("core.deploy_hooks.threading.Timer")
+    @mock.patch("core.deploy_hooks.threading.Thread")
+    def test_save_within_the_window_builds_again_when_it_ends(self, mock_thread, mock_timer, mock_post):
+        trigger_vercel_deploy("first")
+        trigger_vercel_deploy("second")
+        trigger_vercel_deploy("third")
+
+        # Saves 2 and 3 share one follow-up build at the end of the window.
+        self.assertEqual(mock_thread.call_count, 1)
+        self.assertEqual(mock_timer.call_count, 1)
+        delay, send = mock_timer.call_args.args[0], mock_timer.call_args.kwargs["args"]
+        self.assertEqual(delay, 30)
+        mock_timer.return_value.start.assert_called_once()
+
+        # When the timer fires, the hook is posted and a new window opens:
+        # a later save schedules another follow-up instead of being lost.
+        from core.deploy_hooks import _send_pending
+
+        _send_pending(*send)
+        mock_post.assert_called_once_with("https://api.vercel.com/v1/integrations/deploy/test", timeout=10)
+        trigger_vercel_deploy("fourth")
+        self.assertEqual(mock_thread.call_count, 1)
+        self.assertEqual(mock_timer.call_count, 2)
 
     @override_settings(VERCEL_DEPLOY_HOOK_URL="")
     @mock.patch("core.deploy_hooks.threading.Thread")

@@ -19,6 +19,8 @@ from django.core.cache import cache
 logger = logging.getLogger(__name__)
 
 _DEBOUNCE_CACHE_KEY = "vercel_deploy_hook:last_triggered"
+# Set while a follow-up build is scheduled for the end of the debounce window.
+_PENDING_CACHE_KEY = "vercel_deploy_hook:pending"
 
 
 def trigger_vercel_deploy(reason):
@@ -34,13 +36,31 @@ def trigger_vercel_deploy(reason):
 
     debounce_seconds = getattr(settings, "VERCEL_DEPLOY_HOOK_DEBOUNCE_SECONDS", 30)
     # cache.add only succeeds if the key isn't already set, so this doubles as a lock:
-    # rapid-fire saves (e.g. bulk review approval) collapse into a single deploy.
+    # rapid-fire saves (e.g. bulk review approval) collapse into few deploys.
     if debounce_seconds > 0 and not cache.add(_DEBOUNCE_CACHE_KEY, True, timeout=debounce_seconds):
-        logger.info("Skipping Vercel deploy trigger for %s: triggered within the last %ss", reason, debounce_seconds)
+        # The build started moments ago may already have read the content
+        # before this change, so dropping it would leave the site stale. Build
+        # once more when the window ends instead: however many saves come in
+        # meanwhile, they share that one follow-up build, and the last change
+        # always reaches the site.
+        if cache.add(_PENDING_CACHE_KEY, True, timeout=debounce_seconds * 2 + 10):
+            timer = threading.Timer(debounce_seconds, _send_pending, args=(hook_url, reason, debounce_seconds))
+            timer.daemon = True
+            timer.start()
+            logger.info("Vercel deploy for %s scheduled in %ss (one ran moments ago)", reason, debounce_seconds)
+        else:
+            logger.info("Vercel deploy for %s joins the one already scheduled", reason)
         return
 
     thread = threading.Thread(target=_send_deploy_hook, args=(hook_url, reason), daemon=True)
     thread.start()
+
+
+def _send_pending(hook_url, reason, debounce_seconds):
+    """The follow-up build: opens a new window so saves after it schedule another."""
+    cache.delete(_PENDING_CACHE_KEY)
+    cache.set(_DEBOUNCE_CACHE_KEY, True, timeout=debounce_seconds)
+    _send_deploy_hook(hook_url, f"{reason} (follow-up)")
 
 
 def _send_deploy_hook(hook_url, reason):
